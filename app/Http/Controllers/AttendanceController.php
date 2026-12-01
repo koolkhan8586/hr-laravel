@@ -316,6 +316,34 @@ if (!$attendance) {
 
     $now = Carbon::now('Asia/Karachi');
 
+    /*
+    |--------------------------------------------------------------------------
+    | WHERE THE CLOCK-OUT IS MARKED
+    |--------------------------------------------------------------------------
+    | The same location rule as clocking in. Clock-out used to record a
+    | position and never look at it, so somebody held to the campus to clock
+    | in could clock out from anywhere - a mark made on the way home, or from
+    | home, ending a day that was started on site.
+    |
+    | Only for an employee who has offices assigned and no override, exactly
+    | as at clock-in; everybody else is unrestricted, as before.
+    */
+    $location = \App\Support\AttendanceLocation::check(auth()->user(), $request->latitude, $request->longitude);
+
+    if (!$location['allowed']) {
+
+        Log::warning('Clock-out refused by location rule', [
+            'user_id'  => auth()->id(),
+            'reason'   => $location['reason'],
+            'distance' => $location['distance'] ?? null,
+        ]);
+
+        return response()->json([
+            'success' => false,
+            'message' => $location['message'],
+        ], 403);
+    }
+
     // Same question as clocking in: what is marking this?
     $device = \App\Support\AttendanceDevice::describe($request);
 
@@ -356,6 +384,11 @@ if (!$attendance) {
     // Status logic
     if ($hours < 4) {
         $attendance->status = 'half_day';
+    } elseif ($attendance->status === 'half_day') {
+        // Marked a half day for never clocking out, and now they have. Work
+        // the day out again from when they came in, so a late arrival is not
+        // quietly turned into a present one.
+        $attendance->status = $this->statusFor(auth()->user(), $clockIn, $hours);
     } elseif ($attendance->status !== 'late') {
         $attendance->status = 'present';
     }

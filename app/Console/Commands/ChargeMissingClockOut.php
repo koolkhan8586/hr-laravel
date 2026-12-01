@@ -29,12 +29,12 @@ class ChargeMissingClockOut extends Command
 
     public function handle(): int
     {
-        // Under the time rule a missing clock-out is worth half the shift in
-        // minutes, counted on the day and settled with the rest of the month
-        // at the end of it. Nothing is charged here at all.
+        // Under the time rule nothing is charged here: a missing clock-out is
+        // worth half the shift in minutes, counted with the rest of the month
+        // and settled at the end of it. What this does instead is make the day
+        // read as a half day, so the calendar and the reports say so.
         if (\App\Support\TimeShortfall::enabled()) {
-            $this->info('Time is counted instead of half days charged, so nothing is charged here.');
-            return self::SUCCESS;
+            return $this->markHalfDays();
         }
 
         $now = Carbon::now(AttendanceRules::TIMEZONE);
@@ -98,5 +98,122 @@ class ChargeMissingClockOut extends Command
         $this->info('Missing clock-out check completed. '.$charged.' half day(s) charged.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Time rule: a shift nobody clocked out of is a half day once the shift
+     * and the relaxation time after it have passed.
+     *
+     * The day is marked, not charged - the minutes are already counted toward
+     * the month - and marking a clock-out later the same day puts it right
+     * again. The employee is told once, when the day is marked.
+     */
+    protected function markHalfDays(): int
+    {
+        $now   = Carbon::now(AttendanceRules::TIMEZONE);
+        $after = AttendanceRules::missingMinutes();
+
+        // Yesterday as well as today, but never before the day the time rule
+        // started, or the first run would mark every old open shift.
+        $from = $now->copy()->subDay()->startOfDay()->max(\App\Support\TimeShortfall::rulesFrom());
+
+        $open = Attendance::with('user')
+            ->whereNotNull('clock_in')
+            ->whereNull('clock_out')
+            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', 'half_day'))
+            ->whereDate('date', '>=', $from->toDateString())
+            ->whereDate('date', '<=', $now->toDateString())
+            ->get();
+
+        $marked = 0;
+
+        foreach ($open as $attendance) {
+
+            $user = $attendance->user;
+
+            if (!$user || !$user->isEmployed()) {
+                continue;
+            }
+
+            $date = HalfDayCharge::dateOf($attendance);
+
+            if (!$date) {
+                continue;
+            }
+
+            $endsAt = DutyRoster::endsAt($user, $date);
+
+            if (!$endsAt) {
+                continue;
+            }
+
+            // An admin who allowed overtime moved the end of the day.
+            if ($attendance->overtime_allowed_until) {
+                $endsAt = Carbon::parse($attendance->overtime_allowed_until, AttendanceRules::TIMEZONE);
+            }
+
+            // The shift, and the relaxation after it.
+            if ($now->lt($endsAt->copy()->addMinutes($after))) {
+                continue;
+            }
+
+            // Leave or a holiday covering the day: nothing to be short of.
+            if (!HalfDayCharge::chargeable($user, $date)) {
+                continue;
+            }
+
+            $attendance->forceFill(['status' => 'half_day'])->save();
+
+            $marked++;
+
+            $this->notify($attendance, $endsAt);
+
+            $this->info('Half day marked: '.$user->name.' on '.$date->toDateString());
+        }
+
+        $this->info('Missing clock-out check completed. '.$marked.' day(s) marked as a half day.');
+
+        return self::SUCCESS;
+    }
+
+    /** Email, and WhatsApp where there is a number. Neither may stop the run. */
+    protected function notify(Attendance $attendance, Carbon $endsAt): void
+    {
+        $user = $attendance->user;
+        $date = HalfDayCharge::dateOf($attendance);
+
+        $body = implode("\n", [
+            'Hi '.$user->name.',',
+            '',
+            'No clock-out was marked on '.$date->format('d M Y').' - your shift ended at '
+                .$endsAt->format('h:i A').'.',
+            'That day now counts as a half day. It is counted as time short - half your shift -'
+                .' and added up with the rest of the month.',
+            '',
+            'If you are still at work, mark your clock-out now and the day goes back to normal.',
+            'Speak to HR if you think this is wrong.',
+        ]);
+
+        try {
+            if (filled($user->email)) {
+                \Illuminate\Support\Facades\Mail::raw($body, fn ($m) => $m->to($user->email)->subject('Your day counts as a half day'));
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Half day notice email failed', ['user_id' => $user->id, 'message' => $e->getMessage()]);
+        }
+
+        if (!filled($user->mobile)) {
+            return;
+        }
+
+        try {
+            $waha = app(\App\Services\WahaService::class);
+
+            if ($waha->enabled() && !$waha->sendToMobile($user->mobile, $body."\n\n- LSAF HR")) {
+                \Illuminate\Support\Facades\Log::warning('Half day notice WhatsApp was not delivered', ['user_id' => $user->id]);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Half day notice WhatsApp failed', ['user_id' => $user->id, 'message' => $e->getMessage()]);
+        }
     }
 }

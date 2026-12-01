@@ -176,7 +176,7 @@ class HalfDayCharge
      * already covers the day - a half day on top of an approved absence would
      * be charging twice for the same hours.
      */
-    protected static function chargeable(User $user, Carbon $date): bool
+    public static function chargeable(User $user, Carbon $date): bool
     {
         if (!DutyRoster::shiftFor($user, $date)) {
             return false;
