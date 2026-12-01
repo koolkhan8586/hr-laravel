@@ -46,9 +46,6 @@ class TimeShortfall
     /** Leaving less than this many minutes early is not counted at all. */
     public const EARLY_GRACE = 'attendance_early_grace_minutes';
 
-    /** Hours that make half a day when the month is totted up. */
-    public const HOURS_PER_HALF_DAY = 'attendance_hours_per_half_day';
-
     /** The first day time is counted. The rules never reach backwards. */
     public const RULES_FROM = 'attendance_time_rules_from';
 
@@ -100,18 +97,67 @@ class TimeShortfall
         return $own > 0 ? (int) $own : self::earlyGraceMinutes();
     }
 
-    /** Hours that count as half a day. Four, so eight is a full one. */
-    public static function hoursPerHalfDay(): float
-    {
-        $hours = (float) AppSetting::get(self::HOURS_PER_HALF_DAY, 4);
+    /** Setting: the steps, stored as "3.5:0.5,7:1,11:1.5,14:2". */
+    public const TIERS = 'attendance_shortfall_tiers';
 
-        return $hours > 0 ? $hours : 4.0;
+    /** Hours of time short => days charged, until Settings says otherwise. */
+    public const DEFAULT_TIERS = [[3.5, 0.5], [7, 1], [11, 1.5], [14, 2]];
+
+    /**
+     * The steps a month's time short is turned into days by.
+     *
+     * Each step says "from this many hours short, this many days". Two hours
+     * in a month is under the first step and costs nothing; three and a half
+     * hours is half a day; seven is a day; and so on.
+     *
+     * @return array<int, array{0: float, 1: float}>  ascending by hours
+     */
+    public static function tiers(): array
+    {
+        $stored = AppSetting::get(self::TIERS);
+
+        $tiers = [];
+
+        foreach (array_filter(array_map('trim', explode(',', (string) $stored))) as $pair) {
+
+            [$hours, $days] = array_pad(explode(':', $pair, 2), 2, null);
+
+            if (is_numeric($hours) && is_numeric($days) && (float) $hours > 0 && (float) $days > 0) {
+                $tiers[] = [(float) $hours, (float) $days];
+            }
+        }
+
+        usort($tiers, fn ($a, $b) => $a[0] <=> $b[0]);
+
+        return $tiers ?: self::DEFAULT_TIERS;
     }
 
-    /** Hours that count as a whole day. */
-    public static function hoursPerDay(): float
+    /** @param  array<int, array{0: float|string, 1: float|string}>  $tiers */
+    public static function saveTiers(array $tiers): void
     {
-        return self::hoursPerHalfDay() * 2;
+        AppSetting::put(self::TIERS, collect($tiers)
+            ->map(fn ($t) => (float) $t[0].':'.(float) $t[1])
+            ->implode(','));
+    }
+
+    /** "3.5 hours = half a day, 7 hours = 1 day...", for the screens. */
+    public static function tiersSentence(): string
+    {
+        return collect(self::tiers())->map(function ($t) {
+            return LeaveEntitlement::days($t[0]).' hours = '.self::daysWords($t[1]);
+        })->implode(', ');
+    }
+
+    /** "half a day", "1 day", "1.5 days". */
+    public static function daysWords(float $days): string
+    {
+        if ($days == 0.5) {
+            return 'half a day';
+        }
+
+        $text = LeaveEntitlement::days($days);
+
+        return $text.($days == 1.0 ? ' day' : ' days');
     }
 
     /**
@@ -276,12 +322,12 @@ class TimeShortfall
     */
 
     /**
-     * The days a month's minutes come to, to the nearest half day.
+     * The days a month's minutes come to, by the steps in Settings.
      *
-     * Four hours is half a day and eight is a full one, so the total is
-     * rounded to whichever half day it is nearest: five and a half hours is
-     * half a day, six and a half is a whole one. Under two hours in a whole
-     * month rounds away to nothing.
+     * With the default steps, under 3.5 hours is nothing, 3.5 hours is half a
+     * day, 7 is a day, 11 a day and a half, 14 two days. Past the last step
+     * the table starts again, so 17.5 hours is two and a half days and 28 is
+     * four: each further stretch as long as the last step costs the same days.
      */
     public static function daysFor(int $minutes): float
     {
@@ -289,9 +335,24 @@ class TimeShortfall
             return 0.0;
         }
 
-        $halves = round(($minutes / 60) / self::hoursPerHalfDay());
+        $tiers = self::tiers();
+        $hours = $minutes / 60;
 
-        return round($halves * 0.5, 2);
+        [$cycleHours, $cycleDays] = end($tiers);
+
+        // A hair of slack so exactly 3.5 hours counts as 3.5 hours.
+        $cycles    = (int) floor($hours / $cycleHours + 1e-9);
+        $remaining = $hours - $cycles * $cycleHours;
+
+        $days = $cycles * $cycleDays;
+
+        foreach ($tiers as [$from, $worth]) {
+            if ($remaining + 1e-9 >= $from) {
+                $step = $worth;
+            }
+        }
+
+        return round($days + ($step ?? 0.0), 2);
     }
 
     /** "2 h 35 m", "45 m", "3 h". */

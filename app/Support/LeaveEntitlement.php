@@ -29,6 +29,19 @@ class LeaveEntitlement
      * One leave can be left out of the sum: when an existing leave is being
      * edited, the days it already holds are its own to spend again.
      */
+    /**
+     * Annual leave days already spent on time short at month end.
+     *
+     * These come off the balance without being a leave, so a balance worked
+     * out from approved leaves alone would hand them back the next time it was
+     * recalculated, and would never see them when asking whether there is
+     * enough left for the next month.
+     */
+    public static function shortfallDays(int $userId): float
+    {
+        return (float) \App\Models\ShortfallCharge::where('user_id', $userId)->sum('days_from_balance');
+    }
+
     public static function remainingFor(int $userId, ?int $ignoreLeaveId = null): float
     {
         $balance = LeaveBalance::firstOrCreate(
@@ -42,7 +55,7 @@ class LeaveEntitlement
             ->when($ignoreLeaveId, fn ($q) => $q->where('id', '!=', $ignoreLeaveId))
             ->sum('calculated_days');
 
-        return round((float) $balance->opening_balance - (float) $used, 2);
+        return round((float) $balance->opening_balance - (float) $used - self::shortfallDays($userId), 2);
     }
 
     /**

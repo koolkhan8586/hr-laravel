@@ -142,21 +142,6 @@
 
                     <div>
                         <label class="block text-xs text-gray-500 mb-1">
-                            Hours that make half a day
-                        </label>
-                        <input type="number" name="hours_per_half_day" step="0.5" min="0.5" max="12"
-                               value="{{ $attendanceRules['hours_per_half_day'] }}"
-                               class="border p-2 rounded w-full">
-                        <p class="text-xs text-gray-500 mt-1">
-                            So {{ $attendanceRules['hours_per_half_day'] * 2 }} hours is
-                            a full day and
-                            {{ $attendanceRules['hours_per_half_day'] * 4 }} hours is two.
-                            A month is rounded to the nearest half day.
-                        </p>
-                    </div>
-
-                    <div>
-                        <label class="block text-xs text-gray-500 mb-1">
                             Count time from this date onwards
                         </label>
                         <input type="date" name="time_rules_from"
@@ -169,6 +154,47 @@
                         </p>
                     </div>
 
+                </div>
+
+                {{-- How a month of time short becomes days --}}
+                <div class="mt-4 pt-4 border-t">
+                    <label class="block text-sm font-semibold mb-1">
+                        How a month's time short becomes days
+                    </label>
+                    <p class="text-xs text-gray-500 mb-3">
+                        At the end of the month the hours are added up and looked
+                        up here: from this many hours short, this many days. Less
+                        than the first step costs nothing. Past the last step the
+                        table starts again, so with the steps below 17.5 hours is
+                        2.5 days and 28 hours is 4. Leave a row blank to drop it.
+                    </p>
+
+                    @php
+                        $rows = collect($attendanceRules['tiers'])->values();
+                        $slots = max(6, $rows->count() + 1);
+                    @endphp
+
+                    <div style="display:grid; grid-template-columns: 150px 150px; gap:8px 14px; align-items:center;">
+                        <div class="text-xs text-gray-500">From (hours short)</div>
+                        <div class="text-xs text-gray-500">Days charged</div>
+
+                        @for($i = 0; $i < $slots; $i++)
+                            <input type="number" name="tier_hours[]" step="0.25" min="0.5" max="200"
+                                   value="{{ $rows[$i][0] ?? '' }}" placeholder="hours"
+                                   class="border p-2 rounded">
+                            <input type="number" name="tier_days[]" step="0.5" min="0.5" max="31"
+                                   value="{{ $rows[$i][1] ?? '' }}" placeholder="days"
+                                   class="border p-2 rounded">
+                        @endfor
+                    </div>
+
+                    @error('tier_hours')
+                        <p class="text-sm text-red-600 mt-2">{{ $message }}</p>
+                    @enderror
+
+                    <p class="text-xs text-gray-500 mt-2">
+                        Now: {{ \App\Support\TimeShortfall::tiersSentence() }}.
+                    </p>
                 </div>
 
                 <p class="text-xs text-gray-500 mt-3">

@@ -26,7 +26,8 @@ class ChargeTimeShortfall extends Command
 {
     protected $signature = 'attendance:charge-shortfall
                             {--month= : The month to settle, as YYYY-MM. Defaults to last month.}
-                            {--dry-run : Work it all out and print it, but charge nothing.}';
+                            {--dry-run : Work it all out and print it, but charge nothing.}
+                            {--recalculate : Charge a month that is already settled again, by the current steps.}';
 
     protected $description = 'Charge the time short over a finished month, off the leave balance or without pay';
 
@@ -68,11 +69,27 @@ class ChargeTimeShortfall extends Command
 
             $sheet = MonthlyShortfall::forUser($user, $month->copy(), $now);
 
-            if ($sheet['days_charged'] <= 0) {
+            // Somebody charged before whose figure now comes to nothing still
+            // has to be looked at when recalculating: that is the correction.
+            $recalculating = (bool) $this->option('recalculate');
+
+            if ($sheet['days_charged'] <= 0 && ! ($recalculating && $sheet['charge'])) {
                 continue;
             }
 
             if ($dryRun) {
+
+                if ($recalculating && $sheet['charge']) {
+
+                    if (abs((float) $sheet['charge']->days_charged - $sheet['days_charged']) < 0.001) {
+                        continue;
+                    }
+
+                    $rows[] = [$user->name, TimeShortfall::label($sheet['minutes']), $sheet['days_charged'],
+                        (float) $sheet['charge']->days_charged, '', 'would change'];
+
+                    continue;
+                }
 
                 $rows[] = [
                     $user->name,
@@ -82,6 +99,19 @@ class ChargeTimeShortfall extends Command
                     $sheet['without_pay'],
                     $sheet['charge'] ? 'already charged' : 'would charge',
                 ];
+
+                continue;
+            }
+
+            if ($this->option('recalculate')) {
+
+                $result = MonthlyShortfall::resettle($user, $month->copy(), $now);
+
+                if (in_array($result['status'], ['recharged', 'cleared', 'charged'], true)) {
+                    $charged++;
+                    $rows[] = [$user->name, TimeShortfall::label($sheet['minutes']), $result['after'],
+                        $result['before'], '', $result['status']];
+                }
 
                 continue;
             }
@@ -111,7 +141,9 @@ class ChargeTimeShortfall extends Command
 
         if ($rows) {
             $this->table(
-                ['Employee', 'Time short', 'Days', 'From balance', 'Without pay', ''],
+                $this->option('recalculate')
+                    ? ['Employee', 'Time short', 'Days now', 'Days before', '', '']
+                    : ['Employee', 'Time short', 'Days', 'From balance', 'Without pay', ''],
                 $rows
             );
         }

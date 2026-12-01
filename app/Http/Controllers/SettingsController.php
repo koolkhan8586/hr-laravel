@@ -50,7 +50,7 @@ class SettingsController extends Controller
             // Half a day per offence, or the time actually missed.
             'charge_mode'        => \App\Support\TimeShortfall::mode(),
             'early_grace'        => \App\Support\TimeShortfall::earlyGraceMinutes(),
-            'hours_per_half_day' => \App\Support\TimeShortfall::hoursPerHalfDay(),
+            'tiers'              => \App\Support\TimeShortfall::tiers(),
             'time_rules_from'    => \App\Support\TimeShortfall::rulesFrom()->toDateString(),
         ];
 
@@ -89,9 +89,47 @@ class SettingsController extends Controller
             'selfie_days'     => 'nullable|integer|min:7|max:3650',
             'charge_mode'        => 'nullable|in:half_day,time',
             'early_grace'        => 'nullable|integer|min:0|max:480',
-            'hours_per_half_day' => 'nullable|numeric|min:0.5|max:12',
+            'tier_hours'         => 'nullable|array',
+            'tier_hours.*'       => 'nullable|numeric|min:0.5|max:200',
+            'tier_days'          => 'nullable|array',
+            'tier_days.*'        => 'nullable|numeric|min:0.5|max:31',
             'time_rules_from'    => 'nullable|date_format:Y-m-d',
         ]);
+
+        // The steps. Only looked at when the form carries them; each row needs
+        // both its hours and its days, and both have to climb, or "7 hours is a
+        // day but 10 hours is half a day" would be possible.
+        $tiers = null;
+
+        if ($request->has('tier_hours')) {
+
+            $tiers = [];
+
+            foreach (($data['tier_hours'] ?? []) as $i => $hours) {
+
+                $days = $data['tier_days'][$i] ?? null;
+
+                if (filled($hours) && filled($days)) {
+                    $tiers[] = [(float) $hours, (float) $days];
+                }
+            }
+
+            usort($tiers, fn ($a, $b) => $a[0] <=> $b[0]);
+
+            $climbs = true;
+
+            foreach ($tiers as $i => $tier) {
+                if ($i > 0 && ($tier[0] <= $tiers[$i - 1][0] || $tier[1] <= $tiers[$i - 1][1])) {
+                    $climbs = false;
+                }
+            }
+
+            if (empty($tiers) || ! $climbs) {
+                return back()->withInput()->withErrors([
+                    'tier_hours' => 'Give at least one step, with more hours and more days on every row down the list.',
+                ]);
+            }
+        }
 
         $deductAbsences = $request->boolean('deduct_absences');
 
@@ -139,10 +177,12 @@ class SettingsController extends Controller
             \App\Support\TimeShortfall::MODE => $chargeMode,
             \App\Support\TimeShortfall::EARLY_GRACE => (int) ($data['early_grace']
                 ?? \App\Support\TimeShortfall::earlyGraceMinutes()),
-            \App\Support\TimeShortfall::HOURS_PER_HALF_DAY => (float) ($data['hours_per_half_day']
-                ?? \App\Support\TimeShortfall::hoursPerHalfDay()),
             \App\Support\TimeShortfall::RULES_FROM => $timeFrom,
         ]);
+
+        if ($tiers !== null) {
+            \App\Support\TimeShortfall::saveTiers($tiers);
+        }
 
         $message = 'Attendance rules saved. Half days are charged from '
             .Carbon::parse($rulesFrom)->format('d M Y').' onwards.';

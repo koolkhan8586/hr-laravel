@@ -191,6 +191,31 @@
         @endif
     </div>
 
+    {{-- Apply the current steps to a month that is already over --}}
+    @if($closed && $enabled)
+        <div class="bg-white shadow rounded p-5 mb-6 no-print">
+            <form method="POST" action="{{ route('admin.attendance.shortfall.recalculate') }}"
+                  onsubmit="return confirm('Recalculate {{ $month->format('F Y') }} with the current steps? Anybody whose figure changes has the old charge reversed (leave days go back on their balance, with a line on the transaction report) and is charged again, and is told by email and WhatsApp what changed. Anybody whose figure is the same is left exactly as they are.');">
+                @csrf
+                <input type="hidden" name="month" value="{{ $month->format('Y-m') }}">
+
+                <div class="flex items-center justify-between flex-wrap gap-3">
+                    <p class="text-sm text-gray-700 max-w-3xl">
+                        <strong>Changed the steps?</strong> A month already settled
+                        keeps the figure it was settled with. This works it out again
+                        by the steps now in Settings:
+                        {{ \App\Support\TimeShortfall::tiersSentence() }}.
+                        Only people whose figure actually changes are touched.
+                    </p>
+
+                    <button class="bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded text-sm">
+                        Recalculate {{ $month->format('F Y') }}
+                    </button>
+                </div>
+            </form>
+        </div>
+    @endif
+
     {{-- Everybody, worst first --}}
     <div class="bg-white shadow rounded p-5 mb-6">
 
@@ -328,9 +353,7 @@
             no clock-out counts half the shift. Holidays, approved leave and
             weekly offs are never counted, and a day absent with no leave is a
             separate rule, so no day is charged twice. At month end the total is
-            rounded to the nearest half day:
-            {{ \App\Support\TimeShortfall::hoursPerHalfDay() }} hours is half a
-            day, {{ \App\Support\TimeShortfall::hoursPerDay() }} hours a full one.
+            turned into days in steps: {{ \App\Support\TimeShortfall::tiersSentence() }}.
         </p>
     </div>
 

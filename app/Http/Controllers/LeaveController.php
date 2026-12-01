@@ -667,11 +667,17 @@ public function destroy($id)
 
         if ($balance) {
 
-            // 🔥 Always recalculate from source of truth
+            // 🔥 Always recalculate from source of truth - without the leave
+            // being deleted, which is still in the table at this point and was
+            // being counted, so the "restored" balance never went back up.
             $approved = Leave::where('user_id', $leave->user_id)
+                ->where('id', '!=', $leave->id)
                 ->where('type', 'annual')
                 ->where('status', 'approved')
                 ->sum('calculated_days');
+
+            // Days spent on a month's time short are used too.
+            $approved += \App\Support\LeaveEntitlement::shortfallDays($leave->user_id);
 
             $balance->used_leaves = $approved;
             $balance->remaining_leaves = $balance->opening_balance - $approved;
@@ -940,6 +946,9 @@ public function adminUpdate(Request $request, $id)
           ->where('type', 'annual')
           ->where('status', 'approved')
           ->sum('calculated_days');
+
+      // Days spent on a month's time short are used too.
+      $approved += \App\Support\LeaveEntitlement::shortfallDays($userId);
 
       $balance = LeaveBalance::firstOrCreate(
           ['user_id' => $userId],

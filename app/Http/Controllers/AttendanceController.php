@@ -464,8 +464,8 @@ if (!$attendance) {
             $lines[] = 'This month so far: '
                 .\App\Support\TimeShortfall::label($month['minutes']).'.';
             $lines[] = 'Nothing is deducted today. At the end of the month the total is '
-                .'worked out - '.\App\Support\TimeShortfall::hoursPerHalfDay()
-                .' hours counts as half a day - and taken off your leave balance.';
+                .'worked out - '.\App\Support\TimeShortfall::tiersSentence()
+                .' - and taken off your leave balance.';
 
             $reply = 'Clock-out recorded. Time short today: '.$short
                 .'. This month so far: '.\App\Support\TimeShortfall::label($month['minutes']).'.';

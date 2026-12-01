@@ -90,7 +90,6 @@
     @php
         $minutes = $sheet['minutes'];
         $charge  = $sheet['charge'];
-        $hoursPerHalf = \App\Support\TimeShortfall::hoursPerHalfDay();
     @endphp
 
     {{-- Where the month stands --}}
@@ -119,7 +118,7 @@
                 <span class="text-base font-normal">day(s)</span>
             </div>
             <div class="text-xs text-gray-500 mt-1">
-                {{ $hoursPerHalf }} hours is half a day, {{ $hoursPerHalf * 2 }} hours a full one
+                {{ \App\Support\TimeShortfall::tiersSentence() }}
             </div>
         </div>
 
@@ -273,10 +272,9 @@
                 A day absent with no leave is a separate rule.
             </li>
             <li>
-                At month end the total is rounded to the nearest half day:
-                {{ $hoursPerHalf }} hours is half a day,
-                {{ $hoursPerHalf * 2 }} hours a full one. Under
-                {{ $hoursPerHalf / 2 }} hours in a whole month comes to nothing.
+                At month end the total is turned into days in steps:
+                {{ \App\Support\TimeShortfall::tiersSentence() }}. Less than the
+                first step in a whole month comes to nothing.
             </li>
         </ul>
         <p class="text-xs text-gray-600 mt-2">
