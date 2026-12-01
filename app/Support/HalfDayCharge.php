@@ -289,6 +289,9 @@ class HalfDayCharge
             ->where('status', 'approved')
             ->sum('calculated_days');
 
+        // Days spent on a month's time short are used too.
+        $approved += LeaveEntitlement::shortfallDays($userId);
+
         $balance->update([
             'used_leaves'      => $approved,
             'remaining_leaves' => $balance->opening_balance - $approved,

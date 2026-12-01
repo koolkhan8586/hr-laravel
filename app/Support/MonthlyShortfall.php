@@ -269,6 +269,142 @@ class MonthlyShortfall
     }
 
     /**
+     * Charge a month that has already been charged again, by today's steps.
+     *
+     * For when the steps change and a month already settled should follow. A
+     * month whose figure comes out the same is left exactly as it is, and
+     * nobody is told. Where it differs, the old charge is reversed - the days
+     * go back on the balance, with a line on the transaction report saying so,
+     * not a deleted row - and the month is charged afresh and the employee
+     * told what changed and why.
+     *
+     * @return array{status: string, before: float, after: float}
+     *         status: unchanged | recharged | cleared | charged | nothing
+     */
+    public static function resettle(User $user, Carbon $month, ?Carbon $now = null): array
+    {
+        $now   = $now ?? Carbon::now(self::TIMEZONE);
+        $start = $month->copy()->startOfMonth();
+
+        $existing = ShortfallCharge::where('user_id', $user->id)
+            ->whereDate('month', $start->toDateString())
+            ->first();
+
+        if (! $existing) {
+
+            $charge = self::charge($user, $start, $now);
+
+            return [
+                'status' => $charge ? 'charged' : 'nothing',
+                'before' => 0.0,
+                'after'  => $charge ? (float) $charge->days_charged : 0.0,
+            ];
+        }
+
+        $before = (float) $existing->days_charged;
+        $after  = TimeShortfall::daysFor((int) self::forUser($user, $start, $now)['minutes']);
+
+        if (abs($before - $after) < 0.001) {
+            return ['status' => 'unchanged', 'before' => $before, 'after' => $after];
+        }
+
+        DB::transaction(function () use ($user, $existing, $start) {
+
+            if ($existing->days_from_balance > 0) {
+
+                $balance = LeaveBalance::firstOrCreate(
+                    ['user_id' => $user->id],
+                    ['opening_balance' => 0, 'used_leaves' => 0, 'remaining_leaves' => 0]
+                );
+
+                $was = (float) $balance->remaining_leaves;
+
+                // A new line, not a deleted one: the report keeps the history.
+                LeaveTransaction::create([
+                    'user_id'        => $user->id,
+                    'leave_id'       => null,
+                    'days'           => $existing->days_from_balance,
+                    'balance_before' => $was,
+                    'balance_after'  => $was + $existing->days_from_balance,
+                    'action'         => 'restored',
+                    'note'           => 'Time short in '.$start->format('F Y').' recalculated - days returned',
+                    'processed_by'   => auth()->id(),
+                ]);
+
+                $balance->update([
+                    'used_leaves'      => max(0, $balance->used_leaves - $existing->days_from_balance),
+                    'remaining_leaves' => $was + $existing->days_from_balance,
+                ]);
+            }
+
+            $existing->delete();
+        });
+
+        $sheet = self::forUser($user, $start, $now);
+
+        $charge = $sheet['days_charged'] > 0 ? self::write($user, $start, $sheet) : null;
+
+        self::tellCorrection($user, $start, $before, $charge, $sheet);
+
+        return [
+            'status' => $charge ? 'recharged' : 'cleared',
+            'before' => $before,
+            'after'  => $charge ? (float) $charge->days_charged : 0.0,
+        ];
+    }
+
+    /** Tell the employee a month's figure changed, and what it is now. */
+    protected static function tellCorrection(User $user, Carbon $month, float $before, ?ShortfallCharge $charge, array $sheet): void
+    {
+        $name = $month->format('F Y');
+
+        $lines = [
+            'Time Short in '.$name.' - corrected',
+            '',
+            'Your time short for '.$name.' has been worked out again. It was '
+                .LeaveEntitlement::days($before).' day(s); it now comes to '
+                .LeaveEntitlement::days($charge ? (float) $charge->days_charged : 0.0).' day(s).',
+            'Total time short: '.TimeShortfall::label($sheet['minutes']).'.',
+            'The month is turned into days in steps: '.TimeShortfall::tiersSentence().'.',
+        ];
+
+        if (! $charge) {
+            $lines[] = '';
+            $lines[] = 'Nothing is deducted for '.$name.'. Anything taken before has been returned.';
+        } else {
+            if ($charge->days_from_balance > 0) {
+                $lines[] = LeaveEntitlement::days((float) $charge->days_from_balance)
+                    .' day(s) are taken off your annual leave balance.';
+            }
+            if ($charge->days_without_pay > 0) {
+                $lines[] = LeaveEntitlement::days((float) $charge->days_without_pay)
+                    .' day(s) are without pay and will be deducted from your salary.';
+            }
+        }
+
+        $lines[] = '';
+        $lines[] = 'Speak to HR if you think this is wrong.';
+
+        $body = implode("\n", $lines);
+
+        try {
+            Mail::raw($body, fn ($m) => $m->to($user->email)->subject('Time short in '.$name.' - corrected'));
+        } catch (\Throwable $e) {
+            Log::error('Shortfall correction email failed', ['user_id' => $user->id, 'message' => $e->getMessage()]);
+        }
+
+        if (! filled($user->mobile)) {
+            return;
+        }
+
+        try {
+            app(WahaService::class)->sendToMobile($user->mobile, $body."\n\n- LSAF HR");
+        } catch (\Throwable $e) {
+            Log::error('Shortfall correction WhatsApp failed', ['user_id' => $user->id, 'message' => $e->getMessage()]);
+        }
+    }
+
+    /**
      * Write the charge and take it off the balance, both or neither.
      *
      * The transaction is written before the balance moves, the way every
@@ -357,9 +493,8 @@ class MonthlyShortfall
         }
 
         $lines[] = '';
-        $lines[] = TimeShortfall::hoursPerHalfDay().' hours counts as half a day and '
-            .TimeShortfall::hoursPerDay().' hours as a full day, so this comes to '
-            .LeaveEntitlement::days((float) $charge->days_charged).' day(s).';
+        $lines[] = 'The month is turned into days in steps: '.TimeShortfall::tiersSentence()
+            .'. This comes to '.LeaveEntitlement::days((float) $charge->days_charged).' day(s).';
 
         if ($charge->days_from_balance > 0) {
             $lines[] = LeaveEntitlement::days((float) $charge->days_from_balance)

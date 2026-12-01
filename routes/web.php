@@ -409,6 +409,10 @@ Route::get('/time-short/export',
     [AdminAttendanceController::class,'exportShortfall']
 )->name('attendance.shortfall.export');
 
+Route::post('/time-short/recalculate',
+    [AdminAttendanceController::class,'recalculateShortfall']
+)->name('attendance.shortfall.recalculate');
+
 Route::post('/time-short/charge',
     [AdminAttendanceController::class,'chargeShortfall']
 )->name('attendance.shortfall.charge');

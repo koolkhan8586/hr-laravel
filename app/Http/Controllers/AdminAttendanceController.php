@@ -1470,6 +1470,45 @@ protected function buildStaffLeaveReport(string $month, bool $includePayrollOnly
             ]);
     }
 
+    /**
+     * Charge a finished month again by the steps now in Settings.
+     */
+    public function recalculateShortfall(Request $request)
+    {
+        $month = \Carbon\Carbon::parse(
+            $request->validate(['month' => 'required|date_format:Y-m'])['month'].'-01',
+            \App\Support\AttendanceRules::TIMEZONE
+        )->startOfMonth();
+
+        $now = \Carbon\Carbon::now(\App\Support\AttendanceRules::TIMEZONE);
+
+        if (! \App\Support\TimeShortfall::enabled()) {
+            return back()->with('error', 'Time is not being counted. Switch it on under Settings first.');
+        }
+
+        if ($month->copy()->endOfMonth()->gte($now->copy()->startOfDay())) {
+            return back()->with('error', $month->format('F Y').' is not over yet, so there is nothing to recalculate.');
+        }
+
+        $users = \App\Models\User::where('role', 'employee')->employed()->tracked()->get();
+
+        $changed = [];
+
+        foreach ($users as $user) {
+
+            $result = \App\Support\MonthlyShortfall::resettle($user, $month->copy(), $now);
+
+            if (in_array($result['status'], ['recharged', 'cleared', 'charged'], true)) {
+                $changed[] = $user->name.' ('.\App\Support\LeaveEntitlement::days($result['before'])
+                    .' to '.\App\Support\LeaveEntitlement::days($result['after']).')';
+            }
+        }
+
+        return back()->with('success', $changed
+            ? $month->format('F Y').' recalculated. Changed: '.implode(', ', $changed).'. Each was told what changed.'
+            : $month->format('F Y').' already matches the current steps. Nothing changed.');
+    }
+
     /** One employee's own page, as the office sees it. */
     public function shortfallEmployee(Request $request, \App\Models\User $user)
     {

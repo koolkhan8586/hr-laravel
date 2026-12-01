@@ -32,6 +32,11 @@ class CalendarRosterTest extends TestCase
 
         // Friday 20 November 2026. The 7th and 14th are Saturdays.
         Carbon::setTestNow(Carbon::parse('2026-11-20 12:00:00', 'Asia/Karachi'));
+
+        // The migration stamps "charge absences from" with the month it runs
+        // in, which is the real month, not this pinned one. Said outright, so
+        // these tests do not move when the calendar does.
+        \App\Models\AppSetting::put(\App\Support\AttendanceRules::ABSENCES_FROM, '2020-01');
     }
 
     protected function tearDown(): void

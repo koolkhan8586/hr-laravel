@@ -13,6 +13,7 @@ use App\Models\ShortfallCharge;
 use App\Models\Staff;
 use App\Models\User;
 use App\Models\WeeklySchedule;
+use App\Support\LeaveEntitlement;
 use App\Support\MonthlyShortfall;
 use App\Support\TimeShortfall;
 use App\Support\WithoutPayLeave;
@@ -49,7 +50,6 @@ class TimeShortfallTest extends TestCase
         AppSetting::put(TimeShortfall::MODE, TimeShortfall::MODE_TIME);
         AppSetting::put(TimeShortfall::RULES_FROM, '2026-01-01');
         AppSetting::put(TimeShortfall::EARLY_GRACE, 15);
-        AppSetting::put(TimeShortfall::HOURS_PER_HALF_DAY, 4);
 
         // Saturday and Sunday only count when the date itself is scheduled;
         // these tests use weekdays throughout.
@@ -260,17 +260,266 @@ class TimeShortfallTest extends TestCase
     |--------------------------------------------------------------------------
     */
 
-    public function test_the_month_is_rounded_to_the_nearest_half_day(): void
+    public function test_the_month_is_turned_into_days_by_the_steps(): void
     {
-        // Four hours is half a day, eight a full one.
+        // 3.5 hours = half a day, 7 = 1, 11 = 1.5, 14 = 2.
         $this->assertSame(0.0, TimeShortfall::daysFor(0));
-        $this->assertSame(0.0, TimeShortfall::daysFor(119));   // 1h59 -> nothing
-        $this->assertSame(0.5, TimeShortfall::daysFor(120));   // 2h    -> half
-        $this->assertSame(0.5, TimeShortfall::daysFor(330));   // 5h30  -> half
-        $this->assertSame(1.0, TimeShortfall::daysFor(390));   // 6h30  -> one
-        $this->assertSame(1.0, TimeShortfall::daysFor(480));   // 8h    -> one
-        $this->assertSame(2.0, TimeShortfall::daysFor(960));   // 16h   -> two
-        $this->assertSame(2.5, TimeShortfall::daysFor(1200));  // 20h   -> two and a half
+        $this->assertSame(0.0, TimeShortfall::daysFor(121));    // 2h01  -> nothing
+        $this->assertSame(0.0, TimeShortfall::daysFor(209));    // 3h29  -> nothing
+        $this->assertSame(0.5, TimeShortfall::daysFor(210));    // 3h30  -> half
+        $this->assertSame(0.5, TimeShortfall::daysFor(419));    // 6h59  -> half
+        $this->assertSame(1.0, TimeShortfall::daysFor(420));    // 7h    -> one
+        $this->assertSame(1.0, TimeShortfall::daysFor(659));    // 10h59 -> one
+        $this->assertSame(1.5, TimeShortfall::daysFor(660));    // 11h   -> one and a half
+        $this->assertSame(1.5, TimeShortfall::daysFor(839));    // 13h59 -> one and a half
+        $this->assertSame(2.0, TimeShortfall::daysFor(840));    // 14h   -> two
+    }
+
+    public function test_past_the_last_step_the_table_starts_again(): void
+    {
+        // Every further 14 hours costs another 2 days.
+        $this->assertSame(2.0, TimeShortfall::daysFor(14 * 60 + 60));   // 15h
+        $this->assertSame(2.5, TimeShortfall::daysFor(1050));            // 17.5h
+        $this->assertSame(3.0, TimeShortfall::daysFor(21 * 60));
+        $this->assertSame(3.5, TimeShortfall::daysFor(25 * 60));
+        $this->assertSame(4.0, TimeShortfall::daysFor(28 * 60));
+    }
+
+    public function test_two_hours_in_a_month_costs_nothing(): void
+    {
+        $user = $this->employee(balance: 0);
+
+        // The case that prompted this: 1 h 9 m late on one day, 52 m on another.
+        $this->worked($user, '2026-11-17', '10:09', '17:00');
+        $this->worked($user, '2026-11-18', '09:52', '17:00');
+
+        $month = $this->monthFor($user);
+
+        $this->assertSame(121, $month['minutes']);
+        $this->assertSame(0.0, $month['days_charged']);
+        $this->assertNull(MonthlyShortfall::charge($user, Carbon::parse($this->month.'-01')));
+    }
+
+    public function test_the_steps_are_set_in_settings(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $base = ['early_minutes' => 25, 'missing_minutes' => 30];
+
+        $this->actingAs($admin)
+            ->post(route('admin.settings.attendance-rules.save'), $base + [
+                'tier_hours' => ['2', '5', '', '', '', ''],
+                'tier_days'  => ['0.5', '1', '', '', '', ''],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame([[2.0, 0.5], [5.0, 1.0]], TimeShortfall::tiers());
+        $this->assertSame(0.5, TimeShortfall::daysFor(120));
+        $this->assertSame(1.0, TimeShortfall::daysFor(300));
+
+        // Steps that do not climb are refused and nothing is saved.
+        $this->actingAs($admin)
+            ->post(route('admin.settings.attendance-rules.save'), $base + [
+                'tier_hours' => ['2', '5'],
+                'tier_days'  => ['1', '0.5'],
+            ])
+            ->assertSessionHasErrors('tier_hours');
+
+        $this->actingAs($admin)
+            ->post(route('admin.settings.attendance-rules.save'), $base + [
+                'tier_hours' => ['', ''],
+                'tier_days'  => ['', ''],
+            ])
+            ->assertSessionHasErrors('tier_hours');
+
+        $this->assertSame([[2.0, 0.5], [5.0, 1.0]], TimeShortfall::tiers());
+    }
+
+    public function test_the_settings_screen_shows_the_steps(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get(route('admin.settings.index'))
+            ->assertOk()
+            ->assertSee("How a month's time short becomes days", false)
+            ->assertSee('3.5 hours = half a day', false)
+            ->assertSee('14 hours = 2 days', false);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Applying new steps to a month already settled
+    |--------------------------------------------------------------------------
+    */
+
+    /** November settled the old way: 2 h 1 m, charged as half a day without pay. */
+    private function settledTheOldWay(User $user, float $fromBalance = 0, float $withoutPay = 0.5): \App\Models\ShortfallCharge
+    {
+        return \App\Models\ShortfallCharge::create([
+            'user_id' => $user->id, 'month' => '2026-11-01',
+            'minutes' => 121, 'late_minutes' => 121, 'early_minutes' => 0, 'missing_minutes' => 0,
+            'days_charged' => $fromBalance + $withoutPay,
+            'days_from_balance' => $fromBalance, 'days_without_pay' => $withoutPay,
+            'charged_at' => now(),
+        ]);
+    }
+
+    public function test_recalculating_clears_a_charge_the_new_steps_do_not_make(): void
+    {
+        $user = $this->employee(balance: 0);
+
+        $this->worked($user, '2026-11-17', '10:08', '17:00');
+        $this->worked($user, '2026-11-18', '09:52', '17:00');
+
+        $this->settledTheOldWay($user);
+
+        $result = MonthlyShortfall::resettle($user, Carbon::parse($this->month.'-01'));
+
+        $this->assertSame('cleared', $result['status']);
+        $this->assertSame(0, \App\Models\ShortfallCharge::where('user_id', $user->id)->count());
+
+        // Nothing reaches the salary any more.
+        $wop = WithoutPayLeave::forMonth(collect([$user->fresh()]), Carbon::parse($this->month.'-01'))[$user->id];
+        $this->assertEquals(0.0, $wop['shortfall_days']);
+    }
+
+    public function test_recalculating_gives_leave_days_back_and_keeps_the_history(): void
+    {
+        $user = $this->employee(balance: 5);
+
+        $this->worked($user, '2026-11-17', '10:08', '17:00');
+        $this->worked($user, '2026-11-18', '09:52', '17:00');
+
+        // Charged the old way: half a day off the balance.
+        $this->settledTheOldWay($user, fromBalance: 0.5, withoutPay: 0);
+
+        LeaveBalance::where('user_id', $user->id)->update(['used_leaves' => 0.5, 'remaining_leaves' => 4.5]);
+
+        $this->assertEquals(4.5, LeaveEntitlement::remainingFor($user->id));
+
+        MonthlyShortfall::resettle($user, Carbon::parse($this->month.'-01'));
+
+        $this->assertEquals(5, LeaveBalance::where('user_id', $user->id)->value('remaining_leaves'));
+        $this->assertEquals(5, LeaveEntitlement::remainingFor($user->id));
+
+        // A line on the report, not a deleted one.
+        $line = LeaveTransaction::where('user_id', $user->id)->firstOrFail();
+
+        $this->assertSame('restored', $line->action);
+        $this->assertEquals(0.5, $line->days);
+        $this->assertEquals(4.5, $line->balance_before);
+        $this->assertEquals(5.0, $line->balance_after);
+        $this->assertStringContainsString('recalculated', $line->note);
+    }
+
+    public function test_a_month_whose_figure_is_the_same_is_left_alone_and_nobody_is_told(): void
+    {
+        $user = $this->employee(balance: 5);
+
+        $this->shortBy($user, 480);
+
+        $charge = MonthlyShortfall::charge($user, Carbon::parse($this->month.'-01'));
+        $sent   = count(app('mailer')->getSymfonyTransport()->messages());
+
+        $result = MonthlyShortfall::resettle($user, Carbon::parse($this->month.'-01'));
+
+        $this->assertSame('unchanged', $result['status']);
+        $this->assertSame($charge->id, \App\Models\ShortfallCharge::where('user_id', $user->id)->value('id'));
+        $this->assertSame($sent, count(app('mailer')->getSymfonyTransport()->messages()));
+        $this->assertEquals(4, LeaveBalance::where('user_id', $user->id)->value('remaining_leaves'));
+    }
+
+    public function test_a_changed_month_is_charged_again_and_the_employee_is_told(): void
+    {
+        $user = $this->employee(balance: 5);
+
+        // 8 hours short: a day under the new steps, but it was settled as 0.5.
+        $this->shortBy($user, 480);
+        $this->settledTheOldWay($user, fromBalance: 0.5, withoutPay: 0);
+        LeaveBalance::where('user_id', $user->id)->update(['used_leaves' => 0.5, 'remaining_leaves' => 4.5]);
+
+        $result = MonthlyShortfall::resettle($user, Carbon::parse($this->month.'-01'));
+
+        $this->assertSame('recharged', $result['status']);
+        $this->assertEquals(0.5, $result['before']);
+        $this->assertEquals(1.0, $result['after']);
+
+        $this->assertEquals(4, LeaveBalance::where('user_id', $user->id)->value('remaining_leaves'));
+        $this->assertEquals(4, LeaveEntitlement::remainingFor($user->id));
+
+        $body = collect(app('mailer')->getSymfonyTransport()->messages())
+            ->map(fn ($m) => $m->getOriginalMessage()->getTextBody() ?: $m->getOriginalMessage()->getBody()->bodyToString())
+            ->implode("\n");
+
+        $this->assertStringContainsString('corrected', $body);
+        $this->assertStringContainsString('It was 0.5 day(s); it now comes to 1 day(s)', $body);
+    }
+
+    public function test_the_command_and_the_screen_can_recalculate(): void
+    {
+        $user = $this->employee(balance: 0);
+
+        $this->worked($user, '2026-11-17', '10:08', '17:00');
+        $this->worked($user, '2026-11-18', '09:52', '17:00');
+
+        $this->settledTheOldWay($user);
+
+        $this->artisan('attendance:charge-shortfall --month=2026-11 --recalculate --dry-run')
+            ->expectsOutputToContain('would change')
+            ->assertSuccessful();
+
+        $this->assertSame(1, \App\Models\ShortfallCharge::count());
+
+        $this->artisan('attendance:charge-shortfall --month=2026-11 --recalculate')->assertSuccessful();
+
+        $this->assertSame(0, \App\Models\ShortfallCharge::count());
+
+        // And from the screen.
+        $this->settledTheOldWay($user);
+
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)
+            ->get(route('admin.attendance.shortfall', ['month' => $this->month]))
+            ->assertOk()
+            ->assertSee('Recalculate November 2026');
+
+        $this->actingAs($admin)
+            ->post(route('admin.attendance.shortfall.recalculate'), ['month' => $this->month])
+            ->assertSessionHas('success');
+
+        $this->assertSame(0, \App\Models\ShortfallCharge::count());
+
+        // A month still running cannot be recalculated.
+        Carbon::setTestNow(Carbon::parse('2026-11-20 09:00:00', 'Asia/Karachi'));
+
+        $this->actingAs($admin)
+            ->post(route('admin.attendance.shortfall.recalculate'), ['month' => $this->month])
+            ->assertSessionHas('error');
+    }
+
+    public function test_days_taken_for_time_short_survive_a_recalculation_of_the_balance(): void
+    {
+        $user = $this->employee(balance: 5);
+
+        $this->shortBy($user, 480);
+
+        MonthlyShortfall::charge($user, Carbon::parse($this->month.'-01'));
+
+        $this->assertEquals(4, LeaveBalance::where('user_id', $user->id)->value('remaining_leaves'));
+
+        // Deleting an unrelated leave recalculates the balance from the leaves
+        // that are left. It used to hand the month's day straight back.
+        $leave = Leave::create([
+            'user_id' => $user->id, 'type' => 'annual',
+            'start_date' => '2026-11-10', 'end_date' => '2026-11-10', 'duration_type' => 'full_day',
+            'days' => 1, 'calculated_days' => 1, 'status' => 'approved', 'reason' => 'x',
+        ]);
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->delete(route('admin.leave.delete', $leave->id));
+
+        $this->assertEquals(4, LeaveBalance::where('user_id', $user->id)->value('remaining_leaves'));
+        $this->assertEquals(4, LeaveEntitlement::remainingFor($user->id));
     }
 
     public function test_a_few_minutes_late_now_and_then_comes_to_nothing(): void
@@ -874,7 +1123,6 @@ class TimeShortfallTest extends TestCase
                 'missing_minutes'    => 30,
                 'charge_mode'        => 'time',
                 'early_grace'        => 20,
-                'hours_per_half_day' => 4,
                 'time_rules_from'    => '2026-12-01',
             ])
             ->assertSessionHas('success');
