@@ -828,10 +828,13 @@ class TimeShortfallTest extends TestCase
         ]);
 
         $this->artisan('attendance:charge-missing-clockout')
-            ->expectsOutputToContain('nothing is charged here')
+            ->expectsOutputToContain('marked as a half day')
             ->assertSuccessful();
 
+        // Nothing is charged by the day: no leave, no balance moved. The day
+        // is marked, and its minutes are counted with the month's.
         $this->assertSame(0, Leave::where('user_id', $user->id)->count());
+        $this->assertEquals(5, LeaveBalance::where('user_id', $user->id)->value('remaining_leaves'));
     }
 
     /*
