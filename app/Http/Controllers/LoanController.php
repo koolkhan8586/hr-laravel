@@ -920,9 +920,92 @@ class LoanController extends Controller
             'created_at' => 'required|date',
         ]);
 
+        $amount = round((float) $request->amount, 2);
+
+        /*
+        | New money and opening balances belong to the loan record the ledger
+        | was opened from, as before.
+        |
+        | A repayment does not. The ledger page shows every loan record the
+        | employee has as one list, but each entry is saved against a single
+        | record and every record is worked out on its own. A repayment saved
+        | against a record that owes nothing - an empty or already closed one,
+        | which is whichever the page happened to be opened from - was taken off
+        | zero and the rest thrown away, while the record that actually holds the
+        | loan kept its full balance: the ledger lines added up to nothing owed
+        | and the balance still read 45,000.
+        |
+        | So a repayment is applied to the employee's records that still owe
+        | money, oldest first, split across them where it has to be.
+        */
+        if (in_array($request->type, ['deduction', 'adjustment'], true)) {
+
+            $loan = Loan::findOrFail($loanId);
+
+            $records = Loan::where('user_id', $loan->user_id)
+                ->whereNotIn('status', self::UNDECIDED_STATUSES)
+                ->orderBy('loan_date')
+                ->orderBy('id')
+                ->get();
+
+            // Fresh, not whatever was stored the last time somebody looked.
+            foreach ($records as $record) {
+                $this->recalculateLoanBalance($record->id);
+            }
+
+            $records = Loan::whereIn('id', $records->pluck('id'))
+                ->where('remaining_balance', '>', 0)
+                ->orderBy('loan_date')
+                ->orderBy('id')
+                ->get();
+
+            $outstanding = round((float) $records->sum('remaining_balance'), 2);
+
+            if ($amount > $outstanding + 0.004) {
+                return back()->withInput()->withErrors([
+                    'amount' => $outstanding > 0
+                        ? 'Rs '.number_format($amount, 2).' is more than the Rs '.number_format($outstanding, 2)
+                            .' outstanding on this employee\'s loans, so it was not recorded.'
+                        : 'This employee has nothing outstanding, so there is nothing to repay.',
+                ]);
+            }
+
+            $left  = $amount;
+            $parts = 0;
+
+            foreach ($records as $record) {
+
+                if ($left <= 0.004) {
+                    break;
+                }
+
+                $part = round(min($left, (float) $record->remaining_balance), 2);
+
+                $this->addLedgerRow($record->id, $part, $request);
+
+                $this->recalculateLoanBalance($record->id);
+
+                $left = round($left - $part, 2);
+                $parts++;
+            }
+
+            return back()->with('success', $parts > 1
+                ? 'Ledger entry added, split across '.$parts.' loan records.'
+                : 'Ledger entry added successfully');
+        }
+
+        $this->addLedgerRow($loanId, $amount, $request);
+
+        $this->recalculateLoanBalance($loanId);
+
+        return back()->with('success', 'Ledger entry added successfully');
+    }
+
+    private function addLedgerRow($loanId, float $amount, Request $request): void
+    {
         $ledger = LoanLedger::create([
             'loan_id' => $loanId,
-            'amount' => $request->amount,
+            'amount' => $amount,
             'type' => $request->type,
             'remarks' => $request->remarks,
         ]);
@@ -931,10 +1014,6 @@ class LoanController extends Controller
         $ledger->created_at = $request->created_at . ' 00:00:00';
         $ledger->updated_at = $request->created_at . ' 00:00:00';
         $ledger->save();
-
-        $this->recalculateLoanBalance($loanId);
-
-        return back()->with('success', 'Ledger entry added successfully');
     }
 
     public function editLedgerEntry($id)
@@ -983,9 +1062,20 @@ class LoanController extends Controller
         return back()->with('success', 'Ledger entry deleted successfully');
     }
 
+    /** An application nobody has decided, or one that was turned down or withdrawn. */
+    private const UNDECIDED_STATUSES = ['pending', 'rejected', 'cancelled'];
+
     private function recalculateLoanBalance($loanId)
     {
         $loan = Loan::findOrFail($loanId);
+
+        // Not a loan yet, or never one. Opening somebody's ledger recalculates
+        // every record they have, and with no money issued on an application
+        // that is still waiting this closed it - so a pending application
+        // vanished the moment an admin looked at the employee's ledger.
+        if (in_array($loan->status, self::UNDECIDED_STATUSES, true)) {
+            return;
+        }
 
         $totalIssued = LoanLedger::where('loan_id', $loan->id)
             ->whereIn('type', ['opening', 'loan'])
