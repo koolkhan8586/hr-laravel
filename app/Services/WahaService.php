@@ -75,6 +75,7 @@ class WahaService
 
         try {
             $response = Http::withHeaders($this->headers())
+                ->connectTimeout(5)
                 ->timeout((int) config('services.waha.timeout', 20))
                 ->post($url, [
                     'session' => config('services.waha.session', 'default'),
@@ -136,6 +137,7 @@ class WahaService
 
         try {
             $response = Http::withHeaders($this->headers())
+                ->connectTimeout(5)
                 ->timeout((int) config('services.waha.timeout', 20))
                 ->get($url);
 

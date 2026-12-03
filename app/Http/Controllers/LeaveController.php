@@ -181,53 +181,47 @@ public function store(Request $request)
             ->unique()
             ->values();
 
-        $mailFailed = 0;
-        foreach($recipients as $recipientEmail){
+        /*
+        | Told after the page has been sent. One email and one WhatsApp per
+        | approver, each waiting on a server that may be slow or down, used to
+        | run before the answer - long enough to hit the web server's limit and
+        | return a 504 for a leave that had in fact been saved. The WhatsApp
+        | outcome is still kept on the leave, so Leave Management shows it and
+        | offers Resend.
+        */
+        \App\Support\AfterResponse::run(function () use ($leave, $recipients) {
+
+            foreach ($recipients as $recipientEmail) {
+                try {
+                    Mail::to($recipientEmail)->send(new LeaveApplicationSubmitted($leave, $recipientEmail));
+                } catch (\Throwable $e) {
+                    Log::error('Leave approval email failed', [
+                        'leave_id' => $leave->id,
+                        'email' => $recipientEmail,
+                        'message' => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            // WhatsApp must run even if email SMTP fails
             try {
-                Mail::to($recipientEmail)->send(new LeaveApplicationSubmitted($leave, $recipientEmail));
+                app(LeaveWhatsAppNotifier::class)->notifyApprovers($leave);
             } catch (\Throwable $e) {
-                $mailFailed++;
-                Log::error('Leave approval email failed', [
+                Log::error('Leave approval WhatsApp failed', [
                     'leave_id' => $leave->id,
-                    'email' => $recipientEmail,
                     'message' => $e->getMessage(),
                 ]);
             }
+
+        }, 'leave application notifications');
+
+        $redirect = back()->with('success', 'Leave Created Successfully. The approvers are being notified.');
+
+        if ($entitlement['converted']) {
+            $redirect->with('warning', \App\Support\LeaveEntitlement::notice($entitlement, $days));
         }
 
-        // WhatsApp must run even if email SMTP fails
-        $waResult = ['ok' => false, 'message' => 'WhatsApp not attempted'];
-        try {
-            $waResult = app(LeaveWhatsAppNotifier::class)->notifyApprovers($leave);
-        } catch (\Throwable $e) {
-            Log::error('Leave approval WhatsApp failed', [
-                'leave_id' => $leave->id,
-                'message' => $e->getMessage(),
-            ]);
-            $waResult = ['ok' => false, 'message' => $e->getMessage()];
-        }
-
-        $hints = [];
-        if ($mailFailed > 0) {
-            $hints[] = "Email failed for {$mailFailed} recipient(s)";
-        }
-        if (!$waResult['ok']) {
-            $hints[] = $waResult['message'] ?? 'WhatsApp notification failed';
-        }
-
-        if (!empty($hints)) {
-
-            $redirect = back()->with('success', 'Leave Created Successfully');
-
-            if ($entitlement['converted']) {
-                $redirect->with('warning', \App\Support\LeaveEntitlement::notice($entitlement, $days));
-            }
-
-            return $redirect->with(
-                'error',
-                implode(' | ', $hints).'. You can Resend WhatsApp from Leave Management.'
-            );
-        }
+        return $redirect;
     }
 
     if(auth()->user()->role === 'admin'){
@@ -428,6 +422,16 @@ public function store(Request $request)
      * been approved by the time this runs.
      */
     private function notifyLeaveOwner($leave, string $status)
+    {
+        // After the page has been sent: an email and a WhatsApp to the
+        // employee must not hold up, or fail, the approver's click.
+        \App\Support\AfterResponse::run(
+            fn () => $this->sendLeaveOwnerNotice($leave, $status),
+            'leave decision notification'
+        );
+    }
+
+    private function sendLeaveOwnerNotice($leave, string $status)
     {
         $leave->loadMissing('user');
 
