@@ -260,6 +260,10 @@
                                 <span class="px-2 py-1 rounded text-xs bg-red-100 text-red-700">
                                     Rejected
                                 </span>
+                            @elseif(in_array($item->status, ['closed', 'completed']))
+                                <span class="px-2 py-1 rounded text-xs bg-gray-100 text-gray-700">
+                                    Closed
+                                </span>
                             @else
                                 <span class="px-2 py-1 rounded text-xs bg-yellow-100 text-yellow-700">
                                     Pending
