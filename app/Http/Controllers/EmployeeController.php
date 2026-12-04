@@ -66,6 +66,7 @@ class EmployeeController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
             'early_leave_allowance_minutes' => 'nullable|integer|min:1|max:480',
+            'late_arrival_allowance_minutes' => 'nullable|integer|min:0|max:480',
         ]);
 
         $employee->update([
@@ -86,6 +87,12 @@ class EmployeeController extends Controller
             // Blank puts them back on the company rule.
             'early_leave_allowance_minutes' => $request->filled('early_leave_allowance_minutes')
                 ? max(1, min(480, (int) $request->early_leave_allowance_minutes))
+                : null,
+
+            // How late this one may arrive before it counts. Blank is their
+            // shift's own grace; 0 is none.
+            'late_arrival_allowance_minutes' => $request->filled('late_arrival_allowance_minutes')
+                ? max(0, min(480, (int) $request->late_arrival_allowance_minutes))
                 : null,
         ]);
 

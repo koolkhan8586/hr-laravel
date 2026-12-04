@@ -41,6 +41,9 @@ class User extends Authenticatable
         // How early this employee may leave before half a day is charged.
         // Blank means the company rule applies.
         'early_leave_allowance_minutes',
+        // How late this employee may arrive before it counts. Blank means the
+        // grace set on their shift.
+        'late_arrival_allowance_minutes',
         // Let through the phone-only and one-device-one-employee rules, for
         // somebody who genuinely marks from a shared office computer.
         'attendance_device_exempt',

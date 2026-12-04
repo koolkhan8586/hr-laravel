@@ -344,6 +344,32 @@
 
 <div class="mt-3">
 
+    <!-- ⏰ How late this one may arrive before it counts -->
+    <label class="block mb-1 font-semibold">
+        Late Arrival Is Ignored Up To
+    </label>
+
+    <div style="display:flex; align-items:center; gap:8px;">
+        <input type="number"
+               name="late_arrival_allowance_minutes"
+               min="0" max="480"
+               value="{{ $staff->user->late_arrival_allowance_minutes }}"
+               placeholder="shift's grace"
+               class="border p-2 rounded" style="width:120px;">
+        <span class="text-sm text-gray-600">minutes after their shift starts</span>
+    </div>
+
+    <p class="text-xs text-gray-500 mt-1">
+        Leave blank to use the grace set on their shift. Put a number here for
+        somebody allowed to arrive later - at 45, they can arrive up to 45
+        minutes after the start and nothing is counted. A minute past it, the
+        whole lateness from the start time counts. 0 means no grace at all.
+    </p>
+
+</div>
+
+<div class="mt-3">
+
     <!-- 🖥 Let this one past the device rules -->
     <label class="flex items-start gap-2">
         <input type="checkbox"
