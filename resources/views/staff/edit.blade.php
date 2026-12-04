@@ -151,8 +151,14 @@
                 <select name="salary_category" class="w-full border p-2 rounded">
                     <option value="staff" {{ old('salary_category', $staff->user->salary_category) === 'staff' ? 'selected' : '' }}>Staff</option>
                     <option value="teacher" {{ old('salary_category', $staff->user->salary_category) === 'teacher' ? 'selected' : '' }}>Teachers</option>
+                    <option value="none" {{ old('salary_category', $staff->user->salary_category) === 'none' ? 'selected' : '' }}>None - not on any salary sheet</option>
                 </select>
-                <p class="text-xs text-gray-500 mt-1">Which monthly salary sheet this employee appears on.</p>
+                <p class="text-xs text-gray-500 mt-1">
+                    Which monthly salary sheet this employee appears on. Choose
+                    None for somebody who has left, so they stay off every sheet.
+                    A month where they already have a saved row still shows it,
+                    and the sheet's "include left" link brings them back.
+                </p>
             </div>
 
             <div>

@@ -212,7 +212,7 @@ class StaffController extends Controller
         'role'            => 'required|in:employee,manager,admin',
         'joining_date'    => 'required|date',
         'employment_status' => 'nullable|in:active,inactive',
-        'salary_category' => 'nullable|in:teacher,staff',
+        'salary_category' => 'nullable|in:teacher,staff,none',
         'bank_account_no' => 'nullable|string|max:50',
         'bank_payee_id'   => 'nullable|exists:users,id',
         'tracks_attendance' => 'nullable|in:0,1',

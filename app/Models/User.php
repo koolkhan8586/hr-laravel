@@ -136,6 +136,25 @@ class User extends Authenticatable
     }
 
     /**
+     * Everybody except those set to "None" for their salary sheet.
+     *
+     * "None" is for somebody who has left, or is paid some other way: they are
+     * on no monthly sheet. $alsoIds keeps any who already have a saved row for
+     * the month being looked at, so a final salary that is mid-entry is never
+     * hidden out from under whoever is typing it.
+     */
+    public function scopeOnSalarySheet($query, $alsoIds = [])
+    {
+        return $query->where(function ($q) use ($alsoIds) {
+            $q->whereNull('salary_category')->orWhere('salary_category', '!=', 'none');
+
+            if (! empty($alsoIds)) {
+                $q->orWhereIn('id', $alsoIds);
+            }
+        });
+    }
+
+    /**
      * Who should appear on daily attendance reports and absence lists.
      */
     public function scopeForAttendanceRoster($query)
