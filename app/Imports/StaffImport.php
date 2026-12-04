@@ -14,7 +14,11 @@ class StaffImport implements ToModel, WithHeadingRow
 {
     public function model(array $row)
     {
-        $password = 'Welcome@123';
+        // Made up for this person alone. The same fixed password for every
+        // imported account meant anybody who had ever seen one welcome message
+        // could sign in as any of them; they are made to change it at first
+        // sign-in either way.
+        $password = \Illuminate\Support\Str::password(10, symbols: false);
 
         // ✅ FIX: Handle Excel date serial
         if (!empty($row['joining_date'])) {

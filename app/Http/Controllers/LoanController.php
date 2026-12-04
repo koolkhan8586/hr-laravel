@@ -758,7 +758,7 @@ class LoanController extends Controller
     public function import(Request $request)
     {
         $request->validate([
-            'file' => 'required|mimes:xlsx,csv'
+            'file' => 'required|mimes:xlsx,csv|max:5120'
         ]);
 
         Excel::import(new LoansImport, $request->file('file'));

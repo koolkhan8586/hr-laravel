@@ -17,6 +17,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'salary' => \App\Http\Middleware\SalaryAccessMiddleware::class,
             'loan'   => \App\Http\Middleware\LoanAccessMiddleware::class,
         ]);
+
+        // Anybody still on a password somebody else chose is held at the page
+        // that asks them to choose their own.
+        $middleware->appendToGroup('web', \App\Http\Middleware\ForcePasswordChange::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

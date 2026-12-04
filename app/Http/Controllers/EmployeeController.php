@@ -13,11 +13,26 @@ class EmployeeController extends Controller
     {
         $search = $request->search;
 
-        $employees = User::where('role','employee')
+        $employees = User::with('staff')->where('role','employee')
             ->when($search,function($query,$search){
-                return $query->where('name','like','%'.$search.'%')
-                             ->orWhere('employee_id','like','%'.$search.'%')
-                             ->orWhere('designation','like','%'.$search.'%');
+                // Grouped, so the search stays inside "employees" - a bare
+                // orWhere escaped the role filter and could return people who
+                // are not employees.
+                //
+                // And on columns that exist. This used users.employee_id and
+                // users.designation, which are not on that table: the person's
+                // code is employee_code, and the rest live on their staff
+                // record. SQLite quietly reads an unknown quoted name as text;
+                // MySQL refuses the whole query.
+                return $query->where(function ($q) use ($search) {
+                    $q->where('name','like','%'.$search.'%')
+                      ->orWhere('employee_code','like','%'.$search.'%')
+                      ->orWhereHas('staff', function ($staff) use ($search) {
+                          $staff->where('employee_id','like','%'.$search.'%')
+                                ->orWhere('designation','like','%'.$search.'%')
+                                ->orWhere('department','like','%'.$search.'%');
+                      });
+                });
             })
             ->orderBy('name')
             ->get();

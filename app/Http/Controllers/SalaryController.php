@@ -2004,7 +2004,7 @@ public function show($id)
     public function import(Request $request)
 {
     $request->validate([
-        'file' => 'required|mimes:xlsx,csv'
+        'file' => 'required|mimes:xlsx,csv|max:5120'
     ]);
 
     $import = new SalaryImport();
@@ -2187,6 +2187,14 @@ public function destroy($id)
         if (auth()->user()->role !== 'admin'
             && $salary->user_id !== auth()->id()) {
             abort(403);
+        }
+
+        // An employee gets their own payslip once it has been posted, the same
+        // as the list shows. A row still being entered is not a payslip yet,
+        // and downloading it by its number showed the figures early.
+        if (! auth()->user()->canManageSalary()
+            && ! ($salary->is_posted || $salary->isPosted())) {
+            abort(404);
         }
 
         $pdf = Pdf::loadView('salary.payslip-pdf', compact('salary'));
