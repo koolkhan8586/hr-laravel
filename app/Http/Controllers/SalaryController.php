@@ -245,9 +245,14 @@ public function employeeIndex()
         if (! $includeLeft) {
             $query->where(function ($q) use ($existing) {
                 // Only those explicitly marked left are dropped; an employee
-                // with no staff record at all is left where they are.
-                $q->whereDoesntHave('staff', fn ($s) => $s->where('status', '!=', 'active'))
-                  ->orWhereIn('id', $existing->keys());
+                // with no staff record at all is left where they are. Nor is
+                // anybody set to "None" for their salary sheet shown - the same
+                // two safeguards apply to them: a saved row for this month, or
+                // ?include_left=1.
+                $q->where(function ($q) {
+                    $q->whereDoesntHave('staff', fn ($s) => $s->where('status', '!=', 'active'))
+                      ->onSalarySheet();
+                })->orWhereIn('id', $existing->keys());
             });
         }
 
@@ -305,6 +310,7 @@ public function employeeIndex()
                 'reason' => match (true) {
                     $u->role !== 'employee' => 'Role is "'.$u->role.'", not Employee',
                     $leftOff->contains('id', $u->id) => 'Left / resigned',
+                    $u->salary_category === 'none' => 'Salary Sheet is set to None - not on any sheet',
                     default => 'On the '.ucfirst($u->salary_category ?: 'staff').' sheet',
                 },
             ]);
@@ -359,6 +365,11 @@ public function employeeIndex()
 
         if ($request->category !== 'all') {
             $query->where('salary_category', $request->category);
+        } else {
+            // Not those set to None, unless they already have a row this month.
+            $query->onSalarySheet(
+                Salary::where('month', $month)->where('year', $year)->pluck('user_id')
+            );
         }
 
         $users = $query->get();
@@ -531,7 +542,8 @@ public function employeeIndex()
 
         $userIds = User::where('role', 'employee')
             ->when($request->category !== 'all',
-                fn ($q) => $q->where('salary_category', $request->category))
+                fn ($q) => $q->where('salary_category', $request->category),
+                fn ($q) => $q->onSalarySheet())
             ->pluck('id');
 
         $previous = Salary::where('month', $from->month)
