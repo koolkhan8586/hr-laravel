@@ -104,9 +104,12 @@ require __DIR__.'/auth.php';
 
 
 /* Profile */
+/* Choose your own password - the only page a new or reset account can reach */
+Route::get('/change-password', [\App\Http\Controllers\Auth\ForcedPasswordController::class, 'show'])->name('password.force');
+Route::post('/change-password', [\App\Http\Controllers\Auth\ForcedPasswordController::class, 'update'])->name('password.force.update');
+
 Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
 Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
 /* Attendance (Employee) */
 Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');

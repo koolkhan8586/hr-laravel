@@ -162,7 +162,7 @@ class StaffController extends Controller
     public function import(Request $request)
     {
         $request->validate([
-            'file' => 'required|mimes:xlsx,csv'
+            'file' => 'required|mimes:xlsx,csv|max:5120'
         ]);
 
         Excel::import(new \App\Imports\StaffImport, $request->file('file'));

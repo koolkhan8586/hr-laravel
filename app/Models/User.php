@@ -26,6 +26,9 @@ class User extends Authenticatable
         'email',
         'mobile',
         'password',
+        // Must choose their own password before doing anything else. Set when
+        // an account is created or reset for them; cleared when they do.
+        'force_password_change',
 
         // Set by staff management. Without these the values are silently
         // dropped on save, because a non-empty fillable list wins over guarded.
@@ -93,6 +96,7 @@ class User extends Authenticatable
             'can_manage_salary' => 'boolean',
             'can_manage_loan' => 'boolean',
             'attendance_device_exempt' => 'boolean',
+            'force_password_change' => 'boolean',
             'selfie_required' => 'boolean',
         ];
     }

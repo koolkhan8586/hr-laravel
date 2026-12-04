@@ -42,15 +42,15 @@ Search
 </td>
 
 <td class="p-3">
-{{ $employee->employee_id }}
+{{ $employee->staff->employee_id ?? $employee->employee_code }}
 </td>
 
 <td class="p-3">
-{{ $employee->designation }}
+{{ $employee->staff->designation ?? '' }}
 </td>
 
 <td class="p-3">
-{{ $employee->department }}
+{{ $employee->staff->department ?? '' }}
 </td>
 
 <td class="p-3">
