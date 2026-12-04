@@ -178,9 +178,16 @@ class DutyRoster
 
         $start = Carbon::parse($shift->start_time, self::TIMEZONE);
 
+        // An admin may have set a figure for this one employee, which replaces
+        // their shift's grace. Zero is a real answer - no grace at all - so
+        // only blank falls back to the shift.
+        $grace = $user->late_arrival_allowance_minutes !== null
+            ? (int) $user->late_arrival_allowance_minutes
+            : (int) ($shift->grace_minutes ?? 0);
+
         return $date->copy()
             ->setTime((int) $start->format('H'), (int) $start->format('i'), (int) $start->format('s'))
-            ->addMinutes((int) ($shift->grace_minutes ?? 0));
+            ->addMinutes($grace);
     }
 
     /**

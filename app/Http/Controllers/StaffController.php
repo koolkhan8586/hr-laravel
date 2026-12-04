@@ -219,6 +219,7 @@ class StaffController extends Controller
         'office_location_ids'   => 'nullable|array',
         'office_location_ids.*' => 'integer|exists:office_locations,id',
         'early_leave_allowance_minutes' => 'nullable|integer|min:1|max:480',
+        'late_arrival_allowance_minutes' => 'nullable|integer|min:0|max:480',
         'attendance_device_exempt' => 'nullable|boolean',
         'selfie_required' => 'nullable|boolean',
     ]);
@@ -262,6 +263,12 @@ class StaffController extends Controller
         // Blank puts them back on the company rule.
         'early_leave_allowance_minutes' => $request->filled('early_leave_allowance_minutes')
             ? (int) $request->early_leave_allowance_minutes
+            : null,
+
+        // How late this one may arrive before it counts. Blank puts them back
+        // on their shift's own grace; 0 means no grace at all.
+        'late_arrival_allowance_minutes' => $request->filled('late_arrival_allowance_minutes')
+            ? (int) $request->late_arrival_allowance_minutes
             : null,
 
         // Let this one past the device rules - a shared gate computer, or

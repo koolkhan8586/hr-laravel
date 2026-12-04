@@ -75,6 +75,20 @@ Allow Attendance Anywhere
     60, for instance, they can leave up to 59 minutes early and nothing is
     charged.
 </p>
+
+<label class="block mt-3 mb-1 font-semibold">Late Arrival Is Ignored Up To</label>
+
+<div style="display:flex; align-items:center; gap:8px;">
+    <input type="number" name="late_arrival_allowance_minutes" min="0" max="480"
+           value="{{ $employee->late_arrival_allowance_minutes }}"
+           placeholder="shift's grace"
+           class="border p-2" style="width:120px;">
+    <span class="text-sm text-gray-600">minutes after their shift starts</span>
+</div>
+
+<p class="text-xs text-gray-500 mt-1">
+    Leave blank to use the grace set on their shift. 0 means no grace at all.
+</p>
 </div>
 
 {{-- TEMP OVERRIDE --}}
