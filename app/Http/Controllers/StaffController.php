@@ -6,6 +6,7 @@ use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
@@ -406,7 +407,34 @@ class StaffController extends Controller
             return back()->with('success', 'Password reset and sent to '.$user->name.' via WhatsApp.');
         }
 
-        return back()->with('error', 'Password was reset but WhatsApp failed: '.$waResult['message']);
+        /*
+        | WhatsApp did not get it there, and the new password exists nowhere
+        | else - the old one is already gone. So it goes by email instead, and
+        | only if that fails too is it shown to the admin, once, to hand over.
+        */
+        $failed = 'Password was reset but WhatsApp failed: '.$waResult['message'];
+
+        if (filled($user->email)) {
+
+            try {
+                Mail::raw(
+                    "Your HR portal password has been reset.\n\nLogin URL: ".url('/login')
+                    ."\nEmployee Code: ".($user->employee_code ?: '-')
+                    ."\nEmail: ".$user->email
+                    ."\nPassword: ".$password
+                    ."\n\nPlease log in and choose a new password.",
+                    fn ($message) => $message->to($user->email)->subject('Your HR portal password was reset')
+                );
+
+                return back()->with('warning', $failed.' The new password was emailed to '.$user->email.' instead.');
+
+            } catch (\Throwable $e) {
+                Log::error('Password reset email failed', ['user_id' => $user->id, 'message' => $e->getMessage()]);
+            }
+        }
+
+        return back()->with('error', $failed.' Email did not work either, so here is the new password to give '
+            .$user->name.' yourself - it is not shown again: '.$password);
     }
 
     /*

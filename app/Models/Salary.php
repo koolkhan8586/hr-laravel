@@ -131,6 +131,37 @@ class Salary extends Model
     /**
      * Sum of the admin-defined columns of a given type ("earning"/"deduction").
      */
+    /**
+     * The admin-defined columns that carry a figure on this salary, by name.
+     *
+     * Their amounts are inside the gross and the deductions, so anywhere a
+     * breakdown is printed they have to be listed too, or the lines do not add
+     * up to the total. Inactive columns still count in the totals (customTotal
+     * does not look at that), so they are listed as well.
+     *
+     * @return array<int, array{name: string, amount: float}>
+     */
+    public function customLines(string $type): array
+    {
+        $values = $this->custom_values ?? [];
+
+        if (empty($values)) {
+            return [];
+        }
+
+        $columns = SalaryColumn::whereIn('id', array_map('intval', array_keys($values)))
+            ->where('type', $type)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        return $columns
+            ->map(fn ($column) => ['name' => $column->name, 'amount' => $this->customValue($column->id)])
+            ->filter(fn ($line) => abs($line['amount']) > 0.004)
+            ->values()
+            ->all();
+    }
+
     public function customTotal(string $type): float
     {
         $values = $this->custom_values ?? [];
