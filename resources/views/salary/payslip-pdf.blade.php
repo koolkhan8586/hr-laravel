@@ -151,11 +151,19 @@
         <div class="section-title earnings-title">EARNINGS DETAIL</div>
         <table class="details-table">
             <tr><td>Basic Salary</td><td class="amount">{{ number_format($salary->basic_salary,2) }}</td></tr>
+            {{-- Extra Load is its own column on the sheet. This row used to print
+                 Other Earnings under that name, so the real figure never appeared
+                 and Other Earnings was missing. --}}
+            <tr><td>Extra Load</td><td class="amount">{{ number_format($salary->extra_load,2) }}</td></tr>
             <tr><td>Invigilation</td><td class="amount">{{ number_format($salary->invigilation,2) }}</td></tr>
             <tr><td>T. Payment</td><td class="amount">{{ number_format($salary->t_payment,2) }}</td></tr>
             <tr><td>Eidi</td><td class="amount">{{ number_format($salary->eidi,2) }}</td></tr>
             <tr><td>Increment</td><td class="amount">{{ number_format($salary->increment,2) }}</td></tr>
-            <tr><td>Extra Load</td><td class="amount">{{ number_format($salary->other_earnings,2) }}</td></tr>
+            <tr><td>Other Earnings</td><td class="amount">{{ number_format($salary->other_earnings,2) }}</td></tr>
+            {{-- Columns added under Salary Columns are inside the gross too. --}}
+            @foreach($salary->customLines('earning') as $line)
+                <tr><td>{{ $line['name'] }}</td><td class="amount">{{ number_format($line['amount'],2) }}</td></tr>
+            @endforeach
         </table>
     </td>
 
@@ -168,6 +176,9 @@
             <tr><td>Loan Recovery</td><td class="amount">{{ number_format($salary->loan_deduction,2) }}</td></tr>
             <tr><td>Insurance</td><td class="amount">{{ number_format($salary->insurance,2) }}</td></tr>
             <tr><td>Other Deductions</td><td class="amount">{{ number_format($salary->other_deductions,2) }}</td></tr>
+            @foreach($salary->customLines('deduction') as $line)
+                <tr><td>{{ $line['name'] }}</td><td class="amount">{{ number_format($line['amount'],2) }}</td></tr>
+            @endforeach
         </table>
     </td>
 

@@ -38,11 +38,15 @@
                 </h3>
 
                 <p>Basic Salary: Rs {{ number_format($salary->basic_salary,2) }}</p>
+                <p>Extra Load: Rs {{ number_format($salary->extra_load,2) }}</p>
                 <p>Invigilation: Rs {{ number_format($salary->invigilation,2) }}</p>
                 <p>T Payment: Rs {{ number_format($salary->t_payment,2) }}</p>
                 <p>Eidi: Rs {{ number_format($salary->eidi,2) }}</p>
                 <p>Increment: Rs {{ number_format($salary->increment,2) }}</p>
                 <p>Other Earnings: Rs {{ number_format($salary->other_earnings,2) }}</p>
+                @foreach($salary->customLines('earning') as $line)
+                    <p>{{ $line['name'] }}: Rs {{ number_format($line['amount'],2) }}</p>
+                @endforeach
 
                 <hr class="my-3">
                 <p class="font-bold">
@@ -61,6 +65,9 @@
                 <p>Loan Deduction: Rs {{ number_format($salary->loan_deduction,2) }}</p>
                 <p>Insurance: Rs {{ number_format($salary->insurance,2) }}</p>
                 <p>Other Deductions: Rs {{ number_format($salary->other_deductions,2) }}</p>
+                @foreach($salary->customLines('deduction') as $line)
+                    <p>{{ $line['name'] }}: Rs {{ number_format($line['amount'],2) }}</p>
+                @endforeach
 
                 <hr class="my-3">
                 <p class="font-bold">
