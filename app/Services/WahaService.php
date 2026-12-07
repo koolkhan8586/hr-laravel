@@ -8,6 +8,14 @@ use Illuminate\Support\Facades\Log;
 
 class WahaService
 {
+    /** Why the last send failed, in words an admin can act on. Null after a success. */
+    protected ?string $lastError = null;
+
+    public function lastError(): ?string
+    {
+        return $this->lastError;
+    }
+
     public function enabled(): bool
     {
         return (bool) config('services.waha.enabled')
@@ -66,8 +74,11 @@ class WahaService
 
     public function sendText(string $chatId, string $text): bool
     {
+        $this->lastError = null;
+
         if (!$this->enabled()) {
             Log::warning('WAHA is disabled or base URL is missing.');
+            $this->lastError = 'WhatsApp is switched off or has no address set.';
             return false;
         }
 
@@ -93,12 +104,16 @@ class WahaService
                 'body' => $response->body(),
             ]);
 
+            $this->lastError = $this->describeRefusal($response->status(), $response->json('message') ?? $response->body());
+
             return false;
         } catch (\Throwable $e) {
             Log::error('WAHA sendText exception', [
                 'chatId' => $chatId,
                 'message' => $e->getMessage(),
             ]);
+
+            $this->lastError = 'Could not reach WhatsApp: '.\Illuminate\Support\Str::limit($e->getMessage(), 160);
 
             return false;
         }
@@ -110,10 +125,35 @@ class WahaService
 
         if (!$chatId) {
             Log::warning('WAHA skipped: invalid mobile number', ['mobile' => $mobile]);
+
+            $this->lastError = "The mobile number '".trim((string) $mobile)
+                ."' is not a valid number. It needs at least 10 digits, like 03001234567.";
+
             return false;
         }
 
         return $this->sendText($chatId, $text);
+    }
+
+    /**
+     * WhatsApp's refusal, said plainly.
+     *
+     * "The session is working" is not an answer to "why did this one fail".
+     * Most refusals of a single message are about the number: it is not on
+     * WhatsApp, or not in a form WhatsApp accepts.
+     */
+    protected function describeRefusal(int $status, mixed $detail): string
+    {
+        $detail = is_string($detail) ? trim($detail) : json_encode($detail);
+        $detail = \Illuminate\Support\Str::limit((string) $detail, 160);
+
+        $hint = in_array($status, [400, 404, 422, 500], true)
+            ? 'This usually means the number is not on WhatsApp or is not written correctly.'
+            : ($status === 401 || $status === 403
+                ? 'The WhatsApp service refused our key. Check WAHA_API_KEY.'
+                : '');
+
+        return trim('WhatsApp refused the message (HTTP '.$status.($detail !== '' ? ': '.$detail : '').'). '.$hint);
     }
 
     /**

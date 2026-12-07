@@ -59,9 +59,19 @@ class EmployeeCredentialsWhatsAppNotifier
                 'waha'    => $status['status'] ?? 'unknown',
             ]);
 
+            // The reason this message failed, not whether the session is up:
+            // "the session is working" told an admin nothing about a number
+            // that WhatsApp had refused. The connection is mentioned only when
+            // it is actually down.
+            $reason = $this->waha->lastError() ?: 'WhatsApp did not accept the message.';
+
+            if (! ($status['connected'] ?? false)) {
+                $reason .= ' WhatsApp connection: '.($status['detail'] ?? 'not connected').'.';
+            }
+
             return [
                 'ok' => false,
-                'message' => 'WhatsApp could not be sent. '.$status['detail'],
+                'message' => 'WhatsApp could not be sent. '.$reason,
             ];
         }
 

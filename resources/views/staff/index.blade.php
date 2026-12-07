@@ -53,6 +53,12 @@
         </div>
     @endif
 
+    @if(session('warning'))
+        <div class="bg-yellow-100 text-yellow-800 p-3 mb-4 rounded">
+            {{ session('warning') }}
+        </div>
+    @endif
+
     @if(session('error'))
         <div class="bg-red-100 text-red-700 p-3 mb-4 rounded">
             {{ session('error') }}
