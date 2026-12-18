@@ -176,13 +176,16 @@ class AttendanceController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    if ($attendance && $attendance->status === 'absent') {
+    // Any row for today with no clock-in (the nightly absent placeholder, or
+    // one an admin left without a time) is filled in rather than duplicated:
+    // inserting a second row hit the one-row-per-day unique key.
+    if ($attendance && !$attendance->clock_in) {
 
         $attendance->clock_in = $now;
         $attendance->clock_in_latitude  = $lat;
         $attendance->clock_in_longitude = $lng;
         $attendance->location_status = $locationStatus;
-        $attendance->status = 'late';
+        $attendance->status = $attendance->status === 'absent' || ($lateAfter && $now->gt($lateAfter)) ? 'late' : 'present';
         $attendance->forceFill(self::deviceColumns($device) + ['marked_via' => 'self'] + self::selfieColumn($user, $selfie, $now))->save();
 
         return response()->json([
