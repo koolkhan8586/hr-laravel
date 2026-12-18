@@ -29,10 +29,13 @@ class AttendanceController extends Controller
         ->orderByDesc('clock_in')
         ->get();
 
-    $active = \App\Models\Attendance::where('user_id', auth()->id())
-        ->whereNull('clock_out')
-        ->latest()
-        ->first();
+    // Today's real clock-in that is still open. Not just "any row without a
+    // clock-out": that matched the absent placeholder, and old days left open.
+    $todayRow = \App\Models\Attendance::todayFor(auth()->id());
+
+    $active = $todayRow && $todayRow->hasClockedIn() && !$todayRow->clock_out
+        ? $todayRow
+        : null;
 
     $today = \Carbon\Carbon::now('Asia/Karachi');
     $day = $today->format('l');
@@ -296,13 +299,14 @@ class AttendanceController extends Controller
 
 $attendance = Attendance::where('user_id', auth()->id())
     ->whereDate('date', $today)
+    ->whereNotNull('clock_in')   // not the absent placeholder
     ->whereNull('clock_out')
     ->latest()
     ->first();
 
 if (!$attendance) {
     return response()->json([
-        'message' => 'No active clock-in found for today.'
+        'message' => 'No active clock-in found for today. If you have not clocked in yet, please clock in first.'
     ], 400);
 
     }
@@ -310,7 +314,7 @@ if (!$attendance) {
     // 🚨 Prevent clock-out if user never clocked in
     if (!$attendance->clock_in) {
         return response()->json([
-            'message' => 'You must clock in before clocking out.'
+            'message' => 'You have not clocked in today, so there is nothing to clock out of. Please clock in first.'
         ], 400);
     }
 

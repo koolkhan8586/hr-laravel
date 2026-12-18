@@ -14,10 +14,7 @@
 @php
 $today = \Carbon\Carbon::today('Asia/Karachi')->toDateString();
 
-$todayAttendance = \App\Models\Attendance::where('user_id', auth()->id())
-    ->whereDate('created_at', $today)
-    ->latest()
-    ->first();
+$todayAttendance = \App\Models\Attendance::todayFor(auth()->id());
 @endphp
 
 @if($todayShift)
