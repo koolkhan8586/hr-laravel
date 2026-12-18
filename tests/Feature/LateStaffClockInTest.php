@@ -197,4 +197,16 @@ class LateStaffClockInTest extends TestCase
         $this->assertNull($page->viewData('active'));
         $page->assertSee("attendanceAction('".route('attendance.clockin')."'", false);
     }
+
+    public function test_a_row_with_another_status_and_no_clock_in_is_filled_not_duplicated(): void
+    {
+        $user = $this->employee();
+
+        Attendance::create(['user_id' => $user->id, 'date' => '2026-12-01', 'status' => 'half_day']);
+
+        $this->clockIn($user)->assertOk()->assertJson(['success' => true]);
+
+        $this->assertSame(1, Attendance::where('user_id', $user->id)->count());
+        $this->assertNotNull(Attendance::where('user_id', $user->id)->first()->clock_in);
+    }
 }
