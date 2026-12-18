@@ -48,6 +48,38 @@ class Attendance extends Model
         'selfie_deleted_at',
     ];
 
+    /**
+     * The row that says where this employee stands today.
+     *
+     * One definition, used by every screen that decides between Clock In and
+     * Clock Out. There can be two kinds of row for a day: a real one, with a
+     * clock-in on it, and the placeholder the 11:45 job writes for somebody who
+     * has not come in yet - status "absent", no clock-in, no clock-out. A
+     * screen that treated any row as "clocked in" showed a late employee a
+     * Clock Out button, and tapping it told them they had never clocked in.
+     * A real row always wins over a placeholder.
+     */
+    public static function todayFor(int $userId): ?self
+    {
+        $today = Carbon::now('Asia/Karachi')->toDateString();
+
+        return static::where('user_id', $userId)
+            ->where(function ($q) use ($today) {
+                $q->whereDate('date', $today)
+                  // Rows written before the date column was filled in.
+                  ->orWhere(fn ($q) => $q->whereNull('date')->whereDate('created_at', $today));
+            })
+            ->orderByRaw('clock_in IS NULL')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    /** Has this employee actually clocked in? A placeholder row does not count. */
+    public function hasClockedIn(): bool
+    {
+        return filled($this->clock_in);
+    }
+
     protected function casts(): array
     {
         return [

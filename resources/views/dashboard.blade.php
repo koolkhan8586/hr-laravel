@@ -71,12 +71,12 @@ $q->where('for_all',1)->orWhere('user_id',auth()->id());
 <h3 class="text-gray-600 mb-2">Attendance</h3>
 
 @php
-$today = \App\Models\Attendance::where('user_id', auth()->id())
-->whereDate('created_at', today())
-->first();
+// A placeholder row (marked absent at 11:45, no clock-in) is not a clock-in:
+// showing Clock Out for it is what stopped late staff marking attendance.
+$today = \App\Models\Attendance::todayFor(auth()->id());
 @endphp
 
-@if(!$today)
+@if(!$today || !$today->hasClockedIn())
 
 <button type="button"
 onclick="attendanceAction('{{ route('attendance.clockin') }}', this)"
@@ -102,7 +102,7 @@ Today's Attendance Completed
 
 @endif
 
-@if(!$today)
+@if(!$today || !$today->hasClockedIn())
 <div class="mt-2 text-gray-500 text-sm">Status: Not Clocked In</div>
 @elseif($today && !$today->clock_out)
 <div class="mt-2 text-green-600 text-sm font-semibold">Status: Present</div>
