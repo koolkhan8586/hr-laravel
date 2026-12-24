@@ -833,6 +833,47 @@ public function destroy($id)
         return view('leave.admin_transactions', compact('transactions', 'employees', 'summary'));
     }
 
+    /**
+     * The signed-in employee's own leave transactions. The employee is always
+     * taken from the session, never from the request, so nobody can read
+     * another person's report by changing a parameter.
+     */
+    private function ownTransactionFilters(Request $request): array
+    {
+        return ['user_id' => auth()->id()] + $request->only(['month', 'year']);
+    }
+
+    public function myTransactions(Request $request)
+    {
+        $filters = $this->ownTransactionFilters($request);
+
+        $transactions = LeaveTransactionsExport::filtered($filters)
+            ->with('leave', 'processor')
+            ->get();
+
+        $summary = LeaveTransactionsExport::summary($transactions);
+
+        return view('leave.my_transactions', compact('transactions', 'summary'));
+    }
+
+    public function printMyTransactions(Request $request)
+    {
+        $filters = $this->ownTransactionFilters($request);
+
+        $transactions = LeaveTransactionsExport::filtered($filters)
+            ->with('user', 'leave', 'processor')
+            ->get();
+
+        $employee = auth()->user();
+        $period = collect([
+            filled($filters['month'] ?? null) ? \Carbon\Carbon::create()->month((int) $filters['month'])->format('F') : null,
+            $filters['year'] ?? null,
+        ])->filter()->implode(' ');
+        $summary = LeaveTransactionsExport::summary($transactions);
+
+        return view('leave.transactions_print', compact('transactions', 'employee', 'period', 'summary'));
+    }
+
     public function printTransactions(Request $request)
     {
         $filters = $request->only(['user_id', 'month', 'year']);

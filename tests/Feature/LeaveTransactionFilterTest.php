@@ -93,4 +93,21 @@ class LeaveTransactionFilterTest extends TestCase
 
         $this->assertNull($this->actingAs($admin)->get(route('admin.leave.transactions'))->viewData('summary'));
     }
+
+    public function test_an_employee_sees_only_their_own_transactions(): void
+    {
+        $this->withoutVite();
+        $me = User::factory()->create(['role' => 'employee', 'name' => 'Mine Person']);
+        $other = User::factory()->create(['role' => 'employee', 'name' => 'Other Person']);
+        $this->tx($me, '2026-12-10');
+        $this->tx($other, '2026-12-11', 3);
+
+        // Asking for somebody else's id changes nothing.
+        $r = $this->actingAs($me)->get(route('leave.my.transactions', ['user_id' => $other->id]))->assertOk();
+        $this->assertCount(1, $r->viewData('transactions'));
+        $this->assertSame($me->id, $r->viewData('transactions')->first()->user_id);
+
+        $this->actingAs($me)->get(route('leave.my.transactions.print', ['user_id' => $other->id]))
+            ->assertOk()->assertSee('Mine Person')->assertDontSee('Other Person');
+    }
 }

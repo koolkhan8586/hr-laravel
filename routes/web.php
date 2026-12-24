@@ -122,6 +122,8 @@ Route::get('/leave', [LeaveController::class, 'index'])->name('leave.index');
 Route::get('/leave/apply', [LeaveController::class, 'create'])->name('leave.create');
 Route::post('/leave/store', [LeaveController::class, 'store'])->name('leave.store');
 Route::get('/leave/history', [LeaveController::class, 'history'])->name('leave.history');
+Route::get('/my-leave-transactions', [LeaveController::class, 'myTransactions'])->name('leave.my.transactions');
+Route::get('/my-leave-transactions/print', [LeaveController::class, 'printMyTransactions'])->name('leave.my.transactions.print');
 
 /* Loans (Employee) */
 Route::get('/my-loans', [LoanController::class, 'myLoan'])->name('loan.my');

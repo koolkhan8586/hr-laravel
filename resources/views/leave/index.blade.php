@@ -41,6 +41,11 @@
                 View History
             </a>
 
+            <a href="{{ route('leave.my.transactions') }}"
+               class="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded shadow text-sm">
+                Leave Transactions
+            </a>
+
             <a href="{{ route('leave.create') }}"
                class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded shadow text-sm">
                 Apply Leave
