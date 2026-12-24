@@ -1,0 +1,62 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\LeaveTransaction;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class LeaveTransactionFilterTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function tx(User $u, string $when, float $days = 1): LeaveTransaction
+    {
+        $t = LeaveTransaction::create([
+            'user_id' => $u->id, 'days' => $days,
+            'balance_before' => 5, 'balance_after' => 4, 'action' => 'approved',
+        ]);
+        $t->forceFill(['created_at' => $when])->save();
+
+        return $t;
+    }
+
+    public function test_the_report_can_be_filtered_by_employee_month_and_year(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $a = User::factory()->create(['name' => 'Alpha Person']);
+        $b = User::factory()->create(['name' => 'Bravo Person']);
+
+        $this->tx($a, '2026-12-10');
+        $this->tx($a, '2026-11-10');
+        $this->tx($b, '2026-12-11');
+
+        $url = route('admin.leave.transactions');
+
+        $all = $this->actingAs($admin)->get($url)->assertOk();
+        $this->assertCount(3, $all->viewData('transactions'));
+        $all->assertSee('All employees');
+
+        $one = $this->actingAs($admin)->get($url.'?user_id='.$a->id)->assertOk();
+        $this->assertCount(2, $one->viewData('transactions'));
+        $this->assertTrue($one->viewData('transactions')->every(fn ($t) => $t->user_id === $a->id));
+
+        $narrow = $this->actingAs($admin)->get($url.'?user_id='.$a->id.'&month=12&year=2026')->assertOk();
+        $this->assertCount(1, $narrow->viewData('transactions'));
+    }
+
+    public function test_the_export_uses_the_same_filter(): void
+    {
+        $a = User::factory()->create();
+        $b = User::factory()->create();
+        $this->tx($a, '2026-12-10');
+        $this->tx($b, '2026-12-11');
+
+        $rows = (new \App\Exports\LeaveTransactionsExport(['user_id' => $b->id]))->collection();
+
+        $this->assertCount(1, $rows);
+        $this->assertSame($b->id, $rows->first()->user_id);
+    }
+}

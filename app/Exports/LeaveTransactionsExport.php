@@ -9,10 +9,27 @@ use Maatwebsite\Excel\Concerns\WithMapping;
 
 class LeaveTransactionsExport implements FromCollection, WithHeadings, WithMapping
 {
+    public function __construct(private array $filters = [])
+    {
+    }
+
+    /**
+     * One query for the report page and the Excel export, so the file always
+     * holds exactly what the filtered page shows.
+     */
+    public static function filtered(array $filters)
+    {
+        return LeaveTransaction::query()
+            ->when(!empty($filters['user_id']), fn ($q) => $q->where('user_id', (int) $filters['user_id']))
+            ->when(!empty($filters['month']), fn ($q) => $q->whereMonth('created_at', (int) $filters['month']))
+            ->when(!empty($filters['year']), fn ($q) => $q->whereYear('created_at', (int) $filters['year']))
+            ->latest();
+    }
+
     public function collection()
     {
-        return LeaveTransaction::with(['user', 'leave', 'processor'])
-            ->orderBy('created_at', 'desc')
+        return self::filtered($this->filters)
+            ->with(['user', 'leave', 'processor'])
             ->get();
     }
 

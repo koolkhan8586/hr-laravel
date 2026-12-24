@@ -11,6 +11,15 @@
 
         <form method="GET" class="flex flex-wrap items-center gap-3">
 
+            <select name="user_id" class="border rounded px-3 py-2">
+                <option value="">All employees</option>
+                @foreach($employees as $e)
+                    <option value="{{ $e->id }}" {{ request('user_id') == $e->id ? 'selected' : '' }}>
+                        {{ $e->name }}
+                    </option>
+                @endforeach
+            </select>
+
             <select name="month" class="border rounded px-3 py-2">
                 <option value="">Month</option>
                 @for($m=1;$m<=12;$m++)
