@@ -828,7 +828,9 @@ public function destroy($id)
 
         $employees = \App\Models\User::orderBy('name')->get(['id', 'name']);
 
-        return view('leave.admin_transactions', compact('transactions', 'employees'));
+        $summary = $request->filled('user_id') ? LeaveTransactionsExport::summary($transactions) : null;
+
+        return view('leave.admin_transactions', compact('transactions', 'employees', 'summary'));
     }
 
     public function printTransactions(Request $request)
@@ -848,7 +850,9 @@ public function destroy($id)
             $filters['year'] ?? null,
         ])->filter()->implode(' ');
 
-        return view('leave.transactions_print', compact('transactions', 'employee', 'period'));
+        $summary = $employee ? LeaveTransactionsExport::summary($transactions) : null;
+
+        return view('leave.transactions_print', compact('transactions', 'employee', 'period', 'summary'));
     }
 
     public function exportTransactions(Request $request)
