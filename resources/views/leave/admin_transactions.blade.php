@@ -44,6 +44,11 @@
                 Filter
             </button>
 
+            <a href="{{ route('admin.leave.transactions.print', request()->all()) }}" target="_blank"
+               class="bg-gray-700 hover:bg-gray-800 text-white px-4 py-2 rounded shadow">
+                Print
+            </a>
+
             <a href="{{ route('admin.leave.transactions.export', request()->all()) }}"
                class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded shadow">
                 Export Excel
