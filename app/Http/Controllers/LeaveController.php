@@ -831,6 +831,26 @@ public function destroy($id)
         return view('leave.admin_transactions', compact('transactions', 'employees'));
     }
 
+    public function printTransactions(Request $request)
+    {
+        $filters = $request->only(['user_id', 'month', 'year']);
+
+        $transactions = LeaveTransactionsExport::filtered($filters)
+            ->with('user', 'leave', 'processor')
+            ->get();
+
+        $employee = filled($filters['user_id'] ?? null)
+            ? \App\Models\User::find($filters['user_id'])
+            : null;
+
+        $period = collect([
+            filled($filters['month'] ?? null) ? \Carbon\Carbon::create()->month((int) $filters['month'])->format('F') : null,
+            $filters['year'] ?? null,
+        ])->filter()->implode(' ');
+
+        return view('leave.transactions_print', compact('transactions', 'employee', 'period'));
+    }
+
     public function exportTransactions(Request $request)
     {
         return Excel::download(

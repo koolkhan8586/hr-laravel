@@ -59,4 +59,19 @@ class LeaveTransactionFilterTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame($b->id, $rows->first()->user_id);
     }
+
+    public function test_the_print_page_shows_only_the_filtered_employee(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $a = User::factory()->create(['name' => 'Alpha Person']);
+        $b = User::factory()->create(['name' => 'Bravo Person']);
+        $this->tx($a, '2026-12-10');
+        $this->tx($b, '2026-12-11');
+
+        $this->actingAs($admin)->get(route('admin.leave.transactions.print', ['user_id' => $a->id]))
+            ->assertOk()
+            ->assertSee('Employee: Alpha Person')
+            ->assertSee('Alpha Person')
+            ->assertDontSee('Bravo Person');
+    }
 }

@@ -491,6 +491,7 @@ Route::post('/leave/revert/{id}', [LeaveController::class, 'revert'])->name('lea
 Route::delete('/leave/delete/{id}', [LeaveController::class, 'destroy'])->name('leave.delete');
 
 Route::get('/leave-transactions', [LeaveController::class, 'adminTransactions'])->name('leave.transactions');
+Route::get('/leave-transactions/print', [LeaveController::class, 'printTransactions'])->name('leave.transactions.print');
 Route::get('/leave-transactions/export', [LeaveController::class, 'exportTransactions'])->name('leave.transactions.export');
 
 Route::get('/leave-calendar',[LeaveController::class,'calendar'])->name('leave.calendar');
