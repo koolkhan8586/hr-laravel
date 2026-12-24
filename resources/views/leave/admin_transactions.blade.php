@@ -57,6 +57,24 @@
         </form>
     </div>
 
+
+    @if($summary)
+        <div class="grid grid-cols-3 gap-4 mb-6">
+            <div class="bg-white shadow rounded-lg p-4">
+                <div class="text-xs uppercase text-gray-500">Opening Balance</div>
+                <div class="text-2xl font-bold text-gray-800">{{ $summary['opening'] + 0 }}</div>
+            </div>
+            <div class="bg-white shadow rounded-lg p-4">
+                <div class="text-xs uppercase text-gray-500">Availed</div>
+                <div class="text-2xl font-bold text-red-600">{{ $summary['availed'] + 0 }}</div>
+            </div>
+            <div class="bg-white shadow rounded-lg p-4">
+                <div class="text-xs uppercase text-gray-500">Remaining Balance</div>
+                <div class="text-2xl font-bold text-green-600">{{ $summary['remaining'] + 0 }}</div>
+            </div>
+        </div>
+    @endif
+
     <!-- Transactions Table -->
     <div class="bg-white shadow rounded-lg overflow-hidden">
 

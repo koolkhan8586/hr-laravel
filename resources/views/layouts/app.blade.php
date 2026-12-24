@@ -465,6 +465,10 @@ My Work Locations
 My Leave
 </a>
 
+<a href="{{ route('leave.my.transactions') }}" class="block py-1 hover:text-blue-600">
+My Leave Transactions
+</a>
+
 <a href="{{ route('salary.index') }}" class="block py-1 hover:text-blue-600">
 My Salary
 </a>

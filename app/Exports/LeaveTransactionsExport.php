@@ -26,6 +26,29 @@ class LeaveTransactionsExport implements FromCollection, WithHeadings, WithMappi
             ->latest();
     }
 
+    /**
+     * Opening, availed and remaining for one employee's rows: opening is the
+     * balance before the first movement, remaining the balance after the
+     * last, and availed is what was taken net of anything given back.
+     */
+    public static function summary($transactions): ?array
+    {
+        $ordered = $transactions->sortBy(fn ($t) => [$t->created_at, $t->id])->values();
+
+        if ($ordered->isEmpty()) {
+            return null;
+        }
+
+        $opening   = (float) $ordered->first()->balance_before;
+        $remaining = (float) $ordered->last()->balance_after;
+
+        return [
+            'opening'   => $opening,
+            'availed'   => round($opening - $remaining, 2),
+            'remaining' => $remaining,
+        ];
+    }
+
     public function collection()
     {
         return self::filtered($this->filters)

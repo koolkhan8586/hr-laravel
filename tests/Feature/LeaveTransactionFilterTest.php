@@ -74,4 +74,40 @@ class LeaveTransactionFilterTest extends TestCase
             ->assertSee('Alpha Person')
             ->assertDontSee('Bravo Person');
     }
+
+    public function test_choosing_an_employee_shows_opening_availed_and_remaining(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $a = User::factory()->create();
+
+        LeaveTransaction::create(['user_id' => $a->id, 'days' => 1, 'balance_before' => 10, 'balance_after' => 9, 'action' => 'approved'])
+            ->forceFill(['created_at' => '2026-10-01'])->save();
+        LeaveTransaction::create(['user_id' => $a->id, 'days' => 2, 'balance_before' => 9, 'balance_after' => 7, 'action' => 'approved'])
+            ->forceFill(['created_at' => '2026-11-01'])->save();
+
+        $r = $this->actingAs($admin)->get(route('admin.leave.transactions', ['user_id' => $a->id]))->assertOk();
+
+        $this->assertSame(['opening' => 10.0, 'availed' => 3.0, 'remaining' => 7.0], $r->viewData('summary'));
+        $r->assertSee('Opening Balance')->assertSee('Remaining Balance');
+
+        $this->assertNull($this->actingAs($admin)->get(route('admin.leave.transactions'))->viewData('summary'));
+    }
+
+    public function test_an_employee_sees_only_their_own_transactions(): void
+    {
+        $this->withoutVite();
+        $me = User::factory()->create(['role' => 'employee', 'name' => 'Mine Person']);
+        $other = User::factory()->create(['role' => 'employee', 'name' => 'Other Person']);
+        $this->tx($me, '2026-12-10');
+        $this->tx($other, '2026-12-11', 3);
+
+        // Asking for somebody else's id changes nothing.
+        $r = $this->actingAs($me)->get(route('leave.my.transactions', ['user_id' => $other->id]))->assertOk();
+        $this->assertCount(1, $r->viewData('transactions'));
+        $this->assertSame($me->id, $r->viewData('transactions')->first()->user_id);
+
+        $this->actingAs($me)->get(route('leave.my.transactions.print', ['user_id' => $other->id]))
+            ->assertOk()->assertSee('Mine Person')->assertDontSee('Other Person');
+    }
 }

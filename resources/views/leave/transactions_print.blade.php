@@ -25,6 +25,16 @@
     &nbsp;|&nbsp; Printed: {{ now('Asia/Karachi')->format('d M Y H:i') }}
 </div>
 
+@if($summary)
+<table style="width:auto; margin-bottom:12px;">
+    <tr>
+        <th>Opening Balance</th><td class="num">{{ $summary['opening'] + 0 }}</td>
+        <th>Availed</th><td class="num">{{ $summary['availed'] + 0 }}</td>
+        <th>Remaining Balance</th><td class="num">{{ $summary['remaining'] + 0 }}</td>
+    </tr>
+</table>
+@endif
+
 <table>
     <thead>
         <tr>
