@@ -820,19 +820,21 @@ public function destroy($id)
 |--------------------------------------------------------------------------
 */
 
-    public function adminTransactions()
+    public function adminTransactions(Request $request)
     {
-        $transactions = LeaveTransaction::with('user', 'leave', 'processor')
-            ->latest()
+        $transactions = LeaveTransactionsExport::filtered($request->only(['user_id', 'month', 'year']))
+            ->with('user', 'leave', 'processor')
             ->get();
 
-        return view('leave.admin_transactions', compact('transactions'));
+        $employees = \App\Models\User::orderBy('name')->get(['id', 'name']);
+
+        return view('leave.admin_transactions', compact('transactions', 'employees'));
     }
 
-    public function exportTransactions()
+    public function exportTransactions(Request $request)
     {
         return Excel::download(
-            new LeaveTransactionsExport,
+            new LeaveTransactionsExport($request->only(['user_id', 'month', 'year'])),
             'leave_transactions.xlsx'
         );
     }
