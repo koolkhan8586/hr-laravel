@@ -144,7 +144,12 @@ class Attendance extends Model
             ]);
 
             // 🔒 PREVENT clock_in CHANGE AFTER FIRST SAVE (unless updated by admin or console/seeder)
-            if ($attendance->isDirty('clock_in')) {
+            // Filling in a clock-in that was empty is not a change: the 11:45
+            // job leaves an absent placeholder with none, and a late employee
+            // clocking in has to be able to set it. Reverting that quietly
+            // saved "late" with no clock-in, so the app said it had worked
+            // and then offered Clock In again.
+            if ($attendance->isDirty('clock_in') && filled($attendance->getOriginal('clock_in'))) {
                 $isConsole = app()->runningInConsole();
                 $isAdmin = auth()->check() && auth()->user()->isAdmin();
                 if (!$isConsole && !$isAdmin) {
