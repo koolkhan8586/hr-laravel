@@ -305,7 +305,19 @@ function sendAttendance(url, button, selfie) {
                 message: 'Something went wrong. Please try again, or tell HR if it keeps happening.',
             })))
             .then(data => {
-                restore();
+                if (data.success) {
+                    // Do not put the old "Clock In" label back: the page is
+                    // about to refresh, and until it does the button must not
+                    // look - or act - as if nothing had happened.
+                    if (button) {
+                        button.disabled = true;
+                        button.textContent = 'Done';
+                    }
+                    // Refresh on its own even if the message is left open.
+                    setTimeout(() => location.reload(), 3000);
+                } else {
+                    restore();
+                }
                 // Only a location refusal is worth pointing at that page.
                 const aboutLocation = !data.success
                     && /location|within|away|from/i.test(data.message || '');
