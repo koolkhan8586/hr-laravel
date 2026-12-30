@@ -209,4 +209,51 @@ class LateStaffClockInTest extends TestCase
         $this->assertSame(1, Attendance::where('user_id', $user->id)->count());
         $this->assertNotNull(Attendance::where('user_id', $user->id)->first()->clock_in);
     }
+
+    /**
+     * Under PHPUnit the app believes it is on the command line, which is the
+     * one place the model lets a clock-in be changed freely. That hid a bug:
+     * on the real site the model quietly put the empty clock-in back, so a
+     * late employee was told it worked and was then offered Clock In again.
+     */
+    public function test_the_clock_in_really_sticks_when_the_request_is_not_from_the_console(): void
+    {
+        $user = $this->employee();
+        $this->markedAbsent($user);
+
+        $app = $this->app;
+        $flag = new \ReflectionProperty($app, 'isRunningInConsole');
+        $flag->setAccessible(true);
+        $flag->setValue($app, false);
+        // Laravel skips the CSRF check on the console too.
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
+
+        $this->clockIn($user)->assertOk()->assertJson(['success' => true]);
+
+        $row = Attendance::where('user_id', $user->id)->firstOrFail();
+        $this->assertNotNull($row->clock_in);
+
+        $this->actingAs($user)->get('/dashboard')->assertOk()
+            ->assertSee("attendanceAction('".route('attendance.clockout')."'", false);
+    }
+
+    public function test_an_employee_still_cannot_change_a_clock_in_that_is_already_set(): void
+    {
+        $user = $this->employee();
+        $row = Attendance::create([
+            'user_id' => $user->id, 'date' => '2026-12-01',
+            'clock_in' => '2026-12-01 09:00:00', 'status' => 'present',
+        ]);
+
+        $app = $this->app;
+        $flag = new \ReflectionProperty($app, 'isRunningInConsole');
+        $flag->setAccessible(true);
+        $flag->setValue($app, false);
+
+        $this->actingAs($user);
+        $row->clock_in = '2026-12-01 11:00:00';
+        $row->save();
+
+        $this->assertSame('09:00:00', \Carbon\Carbon::parse($row->fresh()->clock_in)->format('H:i:s'));
+    }
 }
